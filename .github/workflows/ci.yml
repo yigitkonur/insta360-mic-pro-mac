@@ -45,7 +45,7 @@ jobs:
           for p in sorted(Path(".").rglob("*")):
               if any(part in (".git", "build", "dist", "node_modules") for part in p.parts):
                   continue
-              if not p.is_file() or p.suffix in (".png", ".icns", ".gif", ".jpg", ".jpeg", ".wav", ".ogg"):
+              if not p.is_file() or p.suffix in (".png", ".icns", ".gif", ".jpg", ".jpeg", ".wav", ".ogg", ".woff2"):
                   continue
               txt = p.read_text(errors="ignore")
               for label, rx in patterns:
