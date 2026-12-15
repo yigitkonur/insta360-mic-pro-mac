@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: macOS SwiftUI Build & Tests
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          sw_vers
+          swiftc --version
+          node --version
+          python3 --version
+
+      - name: Install liblc3
+        run: brew install liblc3
+
+      - name: Privacy and secret hygiene check
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          patterns = [
+              ("private_key", re.compile(r"BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY")),
+              ("api_token", re.compile(r"sk-[A-Za-z0-9]{12,}")),
+              ("cjk", re.compile(r"[\u4e00-\u9fff]")),
+          ]
+          hits = []
+          for p in sorted(Path(".").rglob("*")):
+              if any(part in (".git", "build", "dist", "node_modules") for part in p.parts):
+                  continue
+              if not p.is_file() or p.suffix in (".png", ".icns", ".gif", ".jpg", ".jpeg", ".wav", ".ogg"):
+                  continue
+              txt = p.read_text(errors="ignore")
+              for label, rx in patterns:
+                  for m in rx.finditer(txt):
+                      line = txt.count("\n", 0, m.start()) + 1
+                      hits.append(f"{label}: {p}:{line}")
+          if hits:
+              print("\n".join(hits))
+              sys.exit(1)
+          print("PASS: privacy & secret hygiene scan clean")
+          PY
+
+      - name: Run Swift offline protocol & typecheck suite
+        run: python3 scripts/test-public.py
+
+      - name: Run Cloudflare Worker tests
+        run: node --test workers/eink-ai-proxy/test/worker.test.mjs
+
+      - name: Build ad-hoc Mic Pro Powerpack.app with bundled liblc3
+        env:
+          MICPRO_ADHOC: "1"
+          MICPRO_REQUIRE_LIBLC3: "1"
+        run: |
+          ./build.sh
+          test -f "build/Mic Pro Powerpack.app/Contents/MacOS/MicProPowerpack"
+          test -f "build/Mic Pro Powerpack.app/Contents/MacOS/MicProBatteryReader"
+          test -f "build/Mic Pro Powerpack.app/Contents/Frameworks/liblc3.dylib"
+          test -f "build/Mic Pro Powerpack.app/Contents/Resources/AppIcon.icns"
+          codesign --verify --deep --strict --verbose=2 "build/Mic Pro Powerpack.app"
+          ditto -c -k --keepParent "build/Mic Pro Powerpack.app" "build/Mic-Pro-Powerpack-ci.zip"
+
+      - name: Upload unsigned CI app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mic-Pro-Powerpack-ci
+          path: build/Mic-Pro-Powerpack-ci.zip
+          retention-days: 7

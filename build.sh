@@ -1,0 +1,141 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h}"
+
+micpro_app_version=$(tr -d '[:space:]' < VERSION)
+micpro_build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+micpro_git_revision=$(git rev-parse --short HEAD 2>/dev/null || echo source)
+if [[ -n "$(git status --porcelain 2>/dev/null || true)" ]]; then
+  micpro_git_revision="${micpro_git_revision}-dirty"
+fi
+
+APP_BUNDLE="build/Mic Pro Powerpack.app"
+BUNDLE_ID="com.yigitkonur.mic-pro-powerpack"
+EXECUTABLE_NAME="MicProPowerpack"
+ARCH="${MICPRO_ARCH:-$(uname -m)}"
+MIN_MACOS="15.0"
+
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks" logs
+
+if [[ -f "Resources/AppIcon.icns" ]]; then
+  cp "Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+
+SWIFT_EXTRA_ARGS=(-target "${ARCH}-apple-macos${MIN_MACOS}")
+for p in \
+  "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins" \
+  "$(xcode-select -p 2>/dev/null)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; do
+  if [[ -d "$p" ]]; then
+    SWIFT_EXTRA_ARGS+=(-plugin-path "$p")
+    break
+  fi
+done
+if [[ -z "${SDKROOT:-}" && ${#SWIFT_EXTRA_ARGS[@]} -eq 2 && -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
+  SWIFT_EXTRA_ARGS+=(-sdk "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
+fi
+
+swiftc -O -j "$(sysctl -n hw.ncpu)" \
+  "${SWIFT_EXTRA_ARGS[@]}" \
+  -module-cache-path build/module-cache \
+  Sources/*.swift \
+  -framework AppKit \
+  -framework AudioToolbox \
+  -framework AVFoundation \
+  -framework Carbon \
+  -framework Charts \
+  -framework CoreBluetooth \
+  -framework CoreAudio \
+  -framework IOBluetooth \
+  -framework ServiceManagement \
+  -framework SwiftUI \
+  -o "$APP_BUNDLE/Contents/MacOS/$EXECUTABLE_NAME"
+
+swiftc -O \
+  -target "${ARCH}-apple-macos${MIN_MACOS}" \
+  -module-cache-path build/module-cache \
+  Sources/DeviceConfig.swift \
+  Sources/SystemBattery.swift \
+  scripts/BatteryReader/main.swift \
+  -framework IOBluetooth \
+  -o "$APP_BUNDLE/Contents/MacOS/MicProBatteryReader"
+
+# Bundle liblc3.dylib inside Contents/Frameworks so DMG users need zero Homebrew dependencies.
+LIBLC3_SRC="${MICPRO_LIBLC3_PATH:-}"
+if [[ -z "$LIBLC3_SRC" ]]; then
+  for candidate in \
+    /opt/homebrew/opt/liblc3/lib/liblc3.dylib \
+    /opt/homebrew/lib/liblc3.dylib \
+    /usr/local/opt/liblc3/lib/liblc3.dylib \
+    /usr/local/lib/liblc3.dylib; do
+    if [[ -f "$candidate" ]]; then
+      LIBLC3_SRC="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -n "$LIBLC3_SRC" && -f "$LIBLC3_SRC" ]]; then
+  cp -L "$LIBLC3_SRC" "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
+  chmod 755 "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
+  install_name_tool -id "@executable_path/../Frameworks/liblc3.dylib" "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
+  echo "Bundled liblc3.dylib from $LIBLC3_SRC"
+elif [[ "${MICPRO_REQUIRE_LIBLC3:-0}" == "1" ]]; then
+  echo "error: liblc3.dylib not found (install via 'brew install liblc3' or set MICPRO_LIBLC3_PATH)" >&2
+  exit 1
+else
+  echo "warning: liblc3.dylib not found; 48 kHz LC3 decoding will look for Homebrew liblc3 at runtime" >&2
+fi
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+<key>CFBundleExecutable</key><string>${EXECUTABLE_NAME}</string>
+<key>CFBundleName</key><string>Mic Pro Powerpack</string>
+<key>CFBundleDisplayName</key><string>Mic Pro Powerpack</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleShortVersionString</key><string>${micpro_app_version}</string>
+<key>CFBundleVersion</key><string>${micpro_build_number}</string>
+<key>MicProGitRevision</key><string>${micpro_git_revision}</string>
+<key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSUIElement</key><true/>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry, adjust live TX settings, stream 48 kHz LC3 audio, download recordings, and update the 6-color E-Ink display.</string>
+<key>NSBluetoothPeripheralUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry and control transmitter settings.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Mic Pro Powerpack uses macOS Core Audio Taps to expose the 48 kHz wireless microphone stream as a native virtual microphone for Zoom, Google Meet, Chrome, Discord, and OBS.</string>
+</dict></plist>
+PLIST
+
+if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
+  KEYCHAIN_ARGS=()
+  if [[ -n "${MICPRO_KEYCHAIN:-}" ]]; then
+    KEYCHAIN_ARGS=(--keychain "$MICPRO_KEYCHAIN")
+  fi
+  if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
+    codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
+      --sign "$MICPRO_SIGN_IDENTITY" \
+      "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
+  fi
+  codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
+    --identifier "${BUNDLE_ID}.battery" \
+    --sign "$MICPRO_SIGN_IDENTITY" \
+    "$APP_BUNDLE/Contents/MacOS/MicProBatteryReader"
+  codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
+    --entitlements entitlements.plist \
+    --sign "$MICPRO_SIGN_IDENTITY" \
+    "$APP_BUNDLE"
+  codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+elif [[ "${MICPRO_ADHOC:-0}" == "1" || ! -f ".signing/MicPro.keychain-db" ]]; then
+  if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
+    codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
+  fi
+  codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/MacOS/MicProBatteryReader"
+  codesign --force --sign - --timestamp=none "$APP_BUNDLE"
+  codesign --verify --deep --strict "$APP_BUNDLE"
+else
+  python3 scripts/sign-app.py "$APP_BUNDLE"
+fi
+
+echo "Built $APP_BUNDLE (v${micpro_app_version}, build ${micpro_build_number}, rev ${micpro_git_revision}, target ${ARCH}-macos${MIN_MACOS})"

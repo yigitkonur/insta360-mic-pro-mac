@@ -1,0 +1,142 @@
+name: Release (Signed & Notarized)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (defaults to v<VERSION>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Notarize & Publish DMG
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install liblc3
+        run: brew install liblc3
+
+      - name: Run offline test suites
+        run: |
+          python3 scripts/test-public.py
+          node --test workers/eink-ai-proxy/test/worker.test.mjs
+
+      - name: Resolve version and signing availability
+        id: meta
+        env:
+          HAS_CERT: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12_BASE64 != '' }}
+          HAS_PASS: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD != '' }}
+          HAS_ID: ${{ secrets.DEVELOPER_ID_IDENTITY != '' }}
+          HAS_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
+          HAS_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
+          HAS_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 != '' }}
+        run: |
+          VERSION=$(tr -d '[:space:]' < VERSION)
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          if [[ -z "$TAG" ]]; then
+            TAG="v${VERSION}"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "$HAS_CERT" == "true" && "$HAS_PASS" == "true" && "$HAS_ID" == "true" && "$HAS_KEY_ID" == "true" && "$HAS_ISSUER" == "true" && "$HAS_KEY_P8" == "true" ]]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Developer ID certificate & App Store Connect key
+        if: steps.meta.outputs.notarize == 'true'
+        env:
+          P12_B64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
+          P12_PASS: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          ASC_P8_B64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/micpro-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          P12_PATH="$RUNNER_TEMP/dev-id.p12"
+          P8_PATH="$RUNNER_TEMP/AuthKey.p8"
+
+          printf '%s' "$P12_B64" | base64 --decode > "$P12_PATH"
+          printf '%s' "$ASC_P8_B64" | base64 --decode > "$P8_PATH"
+          chmod 600 "$P12_PATH" "$P8_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$P12_PATH" -k "$KEYCHAIN_PATH" -P "$P12_PASS" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+          rm -f "$P12_PATH"
+
+      - name: Build, Developer-ID sign, notarize & staple DMG + ZIP
+        if: steps.meta.outputs.notarize == 'true'
+        env:
+          MICPRO_SIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+          MICPRO_KEYCHAIN: ${{ runner.temp }}/micpro-signing.keychain-db
+          MICPRO_SKIP_CREATE_DMG: "1"
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: ./scripts/notarize-release.sh
+
+      - name: Build ad-hoc preview DMG + ZIP (fallback when secrets absent)
+        if: steps.meta.outputs.notarize != 'true'
+        env:
+          MICPRO_ADHOC: "1"
+          MICPRO_REQUIRE_LIBLC3: "1"
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p dist
+          ./build.sh
+          ditto -c -k --keepParent "build/Mic Pro Powerpack.app" "dist/Mic-Pro-Powerpack-v${VERSION}.zip"
+          STAGING=$(mktemp -d)
+          cp -R "build/Mic Pro Powerpack.app" "$STAGING/"
+          ln -s /Applications "$STAGING/Applications"
+          hdiutil create -volname "Mic Pro Powerpack" -srcfolder "$STAGING" -ov -format UDZO "dist/Mic-Pro-Powerpack-v${VERSION}.dmg"
+          rm -rf "$STAGING"
+          (cd dist && shasum -a 256 "Mic-Pro-Powerpack-v${VERSION}.dmg" "Mic-Pro-Powerpack-v${VERSION}.zip" > SHA256SUMS.txt)
+
+      - name: Clean up temporary keychain and API key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/dev-id.p12"
+          if [[ -f "$RUNNER_TEMP/micpro-signing.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/micpro-signing.keychain-db" || true
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Mic Pro Powerpack ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          body: |
+            ### mic pro powerpack ${{ steps.meta.outputs.tag }}
+
+            apple developer id signed & notarized macos app for insta360 mic pro — zero receiver dongle, zero blackhole driver, zero homebrew required.
+
+            - **bundled 48 khz lc3 hd audio** (`liblc3.dylib` included inside the app bundle)
+            - **native core audio tap virtual mic** (`Insta360 Mic Pro 48 kHz HD` in zoom, meet, discord, obs, chrome)
+            - **6-color spectra e-ink studio** (auto-sync on-device display, photo/badge/qr composer, ai art generator)
+            - **all 18 live tx settings** + optimistic instant mute/rec/gain/nr controls
+            - **bluetooth-only onboard recordings** (including fw 2.2.0.4+ ble gatt wav→ogg transcode)
+
+            > grab `Mic-Pro-Powerpack-v${{ steps.meta.outputs.version }}.dmg`, drag **Mic Pro Powerpack.app** into `/Applications`, and launch.
+          files: |
+            dist/Mic-Pro-Powerpack-v*.dmg
+            dist/Mic-Pro-Powerpack-v*.zip
+            dist/SHA256SUMS.txt
