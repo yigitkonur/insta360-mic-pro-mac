@@ -20,11 +20,11 @@ const TONES = [
 const MAST = [52, 58, 70];
 const BEACON = '#16834b';
 const READOUTS = [
-  '48.0 kHz · LC3 96 kbps',
-  'RFCOMM Port 12 · 24 kHz Nyquist',
-  'RFCOMM Port 10 · 18 live DSP fields',
-  'Spectra E6 · 6 pigments · 0 mW hold',
-  'Core Audio Tap · zero drivers',
+  'Clear studio voice on Mac',
+  'No USB-C receiver needed',
+  'Live menu bar controls',
+  '6-color collar screen',
+  'Works with Fast Talk',
 ];
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -194,7 +194,7 @@ function mountAcousticHorizon(box) {
       return;
     }
     if (el === 5) {
-      tip.textContent = 'TX B3P67G · 48 kHz LC3 locked';
+      tip.textContent = 'Mic Pro · Connected';
     } else {
       const idx = Math.abs(Math.floor(x / 22) + el) % READOUTS.length;
       tip.textContent = READOUTS[idx];

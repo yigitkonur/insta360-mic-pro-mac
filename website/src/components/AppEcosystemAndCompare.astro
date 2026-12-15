@@ -8,9 +8,9 @@ import {
   VALUE_STATS,
 } from '../data/powerpack';
 import { FASTTALK } from '../data/fasttalk';
+import FastTalkLogo from './FastTalkLogo.astro';
 ---
 
-<!-- Browser Talk .stack drifting tactile tile marquee -->
 <section class="stack" id="ecosystem" aria-labelledby="stack-title">
   <div class="stack-inner">
     <div class="stack-copy">
@@ -18,29 +18,59 @@ import { FASTTALK } from '../data/fasttalk';
         Works in every Mac app you already&nbsp;use.
       </h2>
       <p class="stack-lede">
-        Turn on the native Core Audio Tap virtual mic once, then pick <strong>{POWERPACK.virtualMicName}</strong>
-        inside Fast&nbsp;Talk, Zoom, Google Meet, OBS, Discord, or Logic&nbsp;Pro — with zero third-party kernel drivers.
+        Turn on clear wireless audio once, then pick <strong>{POWERPACK.virtualMicName}</strong>
+        inside Fast&nbsp;Talk, Zoom, Google Meet, OBS, Discord, or Slack — with nothing extra to&nbsp;install.
       </p>
       <div class="ink-actions">
-        <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download Free .dmg</a>
+        <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download for Mac</a>
         <a class="ink-btn" href="#fasttalk">See Fast Talk dictation</a>
       </div>
     </div>
 
-    <div class="stack-rows" aria-label="Mac apps compatible with Insta360 Mic Pro 48 kHz HD">
+    <div class="stack-rows" aria-label="Mac apps that work with Mic Pro Powerpack">
       <div class="stack-row">
         <div class="stack-track">
           <ul class="stack-list">
             {ECOSYSTEM_ROW_1.map((app) => (
-              <li class:list={['stack-tile', app.tone]} data-name={app.name}>
-                <span class="stack-glyph">{app.glyph}</span>
+              <li
+                class:list={['stack-tile', { 'is-fasttalk': 'isFastTalk' in app && app.isFastTalk }]}
+                data-name={app.name}
+              >
+                {'isFastTalk' in app && app.isFastTalk ? (
+                  <FastTalkLogo height={28} markOnly />
+                ) : (
+                  <img
+                    class="stack-logo-img"
+                    src={app.logo}
+                    alt={app.name}
+                    width="42"
+                    height="42"
+                    loading="eager"
+                    decoding="async"
+                  />
+                )}
               </li>
             ))}
           </ul>
           <ul class="stack-list" aria-hidden="true">
             {ECOSYSTEM_ROW_1.map((app) => (
-              <li class:list={['stack-tile', app.tone]} data-name={app.name}>
-                <span class="stack-glyph">{app.glyph}</span>
+              <li
+                class:list={['stack-tile', { 'is-fasttalk': 'isFastTalk' in app && app.isFastTalk }]}
+                data-name={app.name}
+              >
+                {'isFastTalk' in app && app.isFastTalk ? (
+                  <FastTalkLogo height={28} markOnly />
+                ) : (
+                  <img
+                    class="stack-logo-img"
+                    src={app.logo}
+                    alt=""
+                    width="42"
+                    height="42"
+                    loading="eager"
+                    decoding="async"
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -51,15 +81,31 @@ import { FASTTALK } from '../data/fasttalk';
         <div class="stack-track">
           <ul class="stack-list">
             {ECOSYSTEM_ROW_2.map((app) => (
-              <li class:list={['stack-tile', app.tone]} data-name={app.name}>
-                <span class="stack-glyph">{app.glyph}</span>
+              <li class="stack-tile" data-name={app.name}>
+                <img
+                  class="stack-logo-img"
+                  src={app.logo}
+                  alt={app.name}
+                  width="42"
+                  height="42"
+                  loading="eager"
+                  decoding="async"
+                />
               </li>
             ))}
           </ul>
           <ul class="stack-list" aria-hidden="true">
             {ECOSYSTEM_ROW_2.map((app) => (
-              <li class:list={['stack-tile', app.tone]} data-name={app.name}>
-                <span class="stack-glyph">{app.glyph}</span>
+              <li class="stack-tile" data-name={app.name}>
+                <img
+                  class="stack-logo-img"
+                  src={app.logo}
+                  alt=""
+                  width="42"
+                  height="42"
+                  loading="eager"
+                  decoding="async"
+                />
               </li>
             ))}
           </ul>
@@ -69,11 +115,10 @@ import { FASTTALK } from '../data/fasttalk';
   </div>
 </section>
 
-<!-- Browser Talk .results giant lining-nums stat strip -->
 <section class="results" aria-labelledby="results-title">
   <div class="results-inner">
     <h2 id="results-title" class="results-title">
-      Triple the bandwidth.<br />Zero&nbsp;compromises.
+      Clearer voice.<br />Zero&nbsp;receiver.
     </h2>
 
     <dl class="results-stats">
@@ -87,47 +132,45 @@ import { FASTTALK } from '../data/fasttalk';
   </div>
 </section>
 
-<!-- 48 kHz vs 16 kHz Frequency Cutoff Bar + Browser Talk Tinted CompareTable -->
 <section class="compare-band" id="compare" aria-labelledby="compare-title">
   <div class="compare-inner">
     <div class="compare-head">
       <h2 id="compare-title" class="section-title">
-        Stop settling for 16&nbsp;kHz Bluetooth&nbsp;mud.
+        Sound like yourself, not a phone&nbsp;call.
       </h2>
       <p class="section-lede">
-        Out of the box, macOS downgrades any Bluetooth microphone to a narrow phone headset profile.
-        Powerpack unlocks the full studio hardware sitting on your&nbsp;collar.
+        Out of the box, Mac squeezes Bluetooth microphones into flat headset audio.
+        Powerpack lets your Mic Pro sound as clear as it was built&nbsp;to.
       </p>
     </div>
 
-    <!-- Tactile Frequency Bandwidth Comparison Bar -->
-    <div class="freq-compare" aria-label="Frequency ceiling comparison between 16 kHz HFP and 48 kHz LC3">
+    <div class="freq-compare" aria-label="Voice clarity comparison between standard Mac Bluetooth and Mic Pro Powerpack">
       <div class="freq-row">
         <div class="freq-meta">
-          <span class="freq-name">Stock macOS Bluetooth HFP</span>
-          <span class="freq-spec tabular">16 kHz sample rate · 8 kHz Nyquist ceiling</span>
+          <span class="freq-name">Standard Bluetooth on Mac</span>
+          <span class="freq-spec">Muffled headset voice</span>
         </div>
         <div class="freq-track">
-          <div class="freq-fill is-hfp"><span>Phone voice cutoff (8 kHz)</span></div>
+          <div class="freq-fill is-hfp"><span>Compressed phone sound</span></div>
         </div>
       </div>
 
       <div class="freq-row">
         <div class="freq-meta">
-          <span class="freq-name is-hd">Mic Pro Powerpack (RFCOMM Port 12 LC3)</span>
-          <span class="freq-spec tabular is-hd">48 kHz sample rate · 24 kHz Nyquist · 96 kbps</span>
+          <span class="freq-name is-hd">With Mic Pro Powerpack</span>
+          <span class="freq-spec is-hd">Full studio voice clarity</span>
         </div>
         <div class="freq-track">
-          <div class="freq-fill is-lc3"><span>Full studio vocal spectrum — crisp sibilants &amp; dictation accuracy (24 kHz)</span></div>
+          <div class="freq-fill is-lc3"><span>Crisp, natural voice — clear calls, recordings &amp; accurate dictation</span></div>
         </div>
       </div>
     </div>
 
-    <div class="compare-ledger" role="table" aria-label="Stock macOS Bluetooth versus Mic Pro Powerpack">
+    <div class="compare-ledger" role="table" aria-label="Standard Mac Bluetooth compared with Mic Pro Powerpack">
       <div class="compare-row is-head" role="row">
-        <span role="columnheader">Capability</span>
-        <span role="columnheader">Stock macOS Bluetooth</span>
-        <span role="columnheader" class="is-ours">Mic Pro Powerpack (Free)</span>
+        <span role="columnheader">Everyday use</span>
+        <span role="columnheader">Standard Mac Bluetooth</span>
+        <span role="columnheader" class="is-ours">Mic Pro Powerpack</span>
       </div>
       {COMPARISON_ROWS.map((row) => (
         <div class="compare-row" role="row">
@@ -143,19 +186,18 @@ import { FASTTALK } from '../data/fasttalk';
   </div>
 </section>
 
-<!-- Dedicated Native SwiftUI App Gallery (Fixed-height stone stage + segmented switcher, zero layout jump) -->
 <section class="app-band" id="app-showcase" aria-labelledby="app-showcase-title">
   <div class="container">
     <div class="app-head">
       <h2 id="app-showcase-title" class="section-title">
-        Native SwiftUI, built to feel shipped by&nbsp;Apple.
+        Feels right at home on&nbsp;Mac.
       </h2>
       <p class="section-lede">
-        Real Retina captures from the signed &amp; notarized v{POWERPACK.version} macOS app running on live Insta360 Mic Pro hardware — paired cleanly with <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast&nbsp;Talk</a>.
+        Real screenshots from the free Mac app running with an Insta360 Mic Pro — designed to pair naturally with <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast&nbsp;Talk</a>.
       </p>
     </div>
 
-    <div class="app-switcher-bar" role="tablist" aria-label="macOS app screenshots">
+    <div class="app-switcher-bar" role="tablist" aria-label="Mac app screens">
       {APP_SCREENS.map((screen, idx) => (
         <button
           type="button"
@@ -186,7 +228,7 @@ import { FASTTALK } from '../data/fasttalk';
       <div class="app-stage-foot">
         <p class="app-stage-caption" id="showcase-caption">{APP_SCREENS[0].caption}</p>
         <a class="feat-link" href={POWERPACK.dmgUrl}>
-          <span>Download v{POWERPACK.version}</span>
+          <span>Download for Mac</span>
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M5 11 11 5M6 5h5v5" />
           </svg>
@@ -214,7 +256,6 @@ import { FASTTALK } from '../data/fasttalk';
   const panel = document.getElementById('showcase-tabpanel');
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-screen-index]'));
 
-  // Preload all 5 app screenshots lazily on idle so switching is instantaneous
   if (typeof window !== 'undefined') {
     const preload = () => {
       screens.slice(1).forEach((s) => {

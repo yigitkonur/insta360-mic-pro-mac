@@ -6,8 +6,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
 const navLinks = [
   { href: '#how', label: 'How it works' },
   { href: '#features', label: 'Features' },
-  { href: '#anatomy', label: 'Hardware' },
-  { href: '#compare', label: '48 kHz vs HFP' },
+  { href: '#anatomy', label: 'Inside the mic' },
   { href: '#fasttalk', label: 'Fast Talk' },
   { href: '#faq', label: 'FAQ' },
 ];
@@ -25,7 +24,6 @@ const navLinks = [
         decoding="async"
       />
       <span class="topbar-name">{POWERPACK.name}</span>
-      <span class="topbar-free-tag">Free</span>
     </a>
 
     <nav class="topbar-nav" aria-label="Primary" id="primary-nav">
@@ -47,7 +45,7 @@ const navLinks = [
       </a>
 
       <a class="topbar-cta" href={POWERPACK.dmgUrl}>
-        <span>Download .dmg</span>
+        <span>Download for Mac</span>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M3.5 8h9m-3.5-3.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
@@ -89,7 +87,7 @@ const navLinks = [
     </nav>
 
     <div class="mobile-sheet-foot">
-      <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download Free .dmg ({POWERPACK.dmgSizeLabel})</a>
+      <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download for Mac ({POWERPACK.dmgSizeLabel})</a>
       <a class="mobile-sheet-sponsor" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
         <span>Sponsored by</span>
         <FastTalkLogo height={16} />
@@ -121,7 +119,6 @@ const navLinks = [
     if (e.key === 'Escape' && sheet && !sheet.hidden) setSheet(false);
   });
 
-  // Clean scrolled border & active section tracking
   const onScroll = () => {
     topbar?.classList.toggle('is-scrolled', window.scrollY > 24);
   };

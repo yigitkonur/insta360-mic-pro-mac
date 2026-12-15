@@ -7,19 +7,19 @@ import { FEATURE_CARDS } from '../data/powerpack';
     <div class="features-head">
       <div>
         <h2 id="features-title" class="features-title">
-          One collar mic. Six Mac-native&nbsp;superpowers.
+          Everything your mic can do, right on&nbsp;Mac.
         </h2>
         <p class="features-lede">
-          Every undocumented channel inside the Insta360 Mic Pro transmitter, distilled into fast native SwiftUI tools and bespoke 3D-visualized&nbsp;workflows.
+          Clear studio voice, live sound controls, custom collar art, and cable-free recordings — all in one quiet, free Mac&nbsp;app.
         </p>
       </div>
       <div class="features-nav">
-        <button type="button" class="features-btn" id="feats-prev" aria-controls="feats-track" aria-label="Previous feature cards">
+        <button type="button" class="features-btn" id="feats-prev" aria-controls="feats-track" aria-label="Previous features">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M12 4.5 6.5 10l5.5 5.5" />
           </svg>
         </button>
-        <button type="button" class="features-btn" id="feats-next" aria-controls="feats-track" aria-label="Next feature cards">
+        <button type="button" class="features-btn" id="feats-next" aria-controls="feats-track" aria-label="Next features">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M8 4.5 13.5 10 8 15.5" />
           </svg>
@@ -28,7 +28,7 @@ import { FEATURE_CARDS } from '../data/powerpack';
     </div>
   </div>
 
-  <ul class="feats" id="feats-track" role="list" tabindex="0" aria-label="Mic Pro Powerpack feature gallery">
+  <ul class="feats" id="feats-track" role="list" tabindex="0" aria-label="Mic Pro Powerpack features">
     {FEATURE_CARDS.map((card) => (
       <li class="feat">
         <div class:list={['feat-art', card.tint]}>
@@ -45,11 +45,11 @@ import { FEATURE_CARDS } from '../data/powerpack';
           {card.id === 'lc3' && (
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
-                <b>Insta360 Mic Pro 48 kHz HD</b>
+                <b>Clear Studio Voice</b>
                 <em class="fu-ok"><i></i>Live</em>
               </p>
               <p class="fu-row">
-                <span><b>RFCOMM Port 12</b><small>96 kbps LC3 · 24 kHz Nyquist</small></span>
+                <span><b>Insta360 Mic Pro</b><small>Full clarity in Zoom, OBS &amp; Fast Talk</small></span>
                 <span class="fu-pill-mono">48 kHz</span>
               </p>
               <div class="fu-meter"><span></span></div>
@@ -59,27 +59,27 @@ import { FEATURE_CARDS } from '../data/powerpack';
           {card.id === 'dsp' && (
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
-                <b>TX Live Controls</b>
-                <small>Port 10</small>
+                <b>Voice Presets</b>
+                <small>Live</small>
               </p>
               <div class="fu-seg">
                 <span class="is-on">Studio</span>
                 <span>Noisy</span>
                 <span>Podcast</span>
               </div>
-              <p class="fu-foot">Gain +2 dB · Low-Cut On · 32-Bit Float</p>
+              <p class="fu-foot">Gain, noise canceling &amp; locate light</p>
             </div>
           )}
 
           {card.id === 'eink' && (
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
-                <b>Spectra E6 Studio</b>
+                <b>Collar Screen</b>
                 <em class="fu-ok"><i></i>Backed up</em>
               </p>
               <div class="fu-swatches">
                 <i class="is-k"></i><i class="is-w"></i><i class="is-y"></i><i class="is-r"></i><i class="is-b"></i><i class="is-g"></i>
-                <small>240 × 208 px</small>
+                <small>6 colors</small>
               </div>
               <p class="fu-foot">Photo · Badge · QR · AI Art</p>
             </div>
@@ -88,11 +88,11 @@ import { FEATURE_CARDS } from '../data/powerpack';
           {card.id === 'ble' && (
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
-                <b>Onboard Recordings</b>
-                <em class="fu-ok"><i></i>CRC OK</em>
+                <b>Saved Recordings</b>
+                <em class="fu-ok"><i></i>Wireless</em>
               </p>
               <p class="fu-row">
-                <span><b>audio_261215_32bit.ogg</b><small>FW 2.2.0.4 BLE GATT bridge</small></span>
+                <span><b>Morning podcast intro</b><small>Copies straight to your Mac</small></span>
                 <span class="fu-pill-mono">04:12</span>
               </p>
             </div>
@@ -102,12 +102,12 @@ import { FEATURE_CARDS } from '../data/powerpack';
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
                 <b>Mic Pro · 80%</b>
-                <span class="fu-btn is-dark">Listen 48k</span>
+                <span class="fu-btn is-dark">Clear Voice</span>
               </p>
               <div class="fu-actions">
                 <span class="fu-btn">Mute</span>
                 <span class="fu-btn">Record</span>
-                <span class="fu-btn">+2 dB</span>
+                <span class="fu-btn">Locate</span>
               </div>
             </div>
           )}
@@ -115,10 +115,14 @@ import { FEATURE_CARDS } from '../data/powerpack';
           {card.id === 'cli' && (
             <div class="fu" aria-hidden="true">
               <p class="fu-head">
-                <b>Local IPC CLI</b>
-                <small>0 ports</small>
+                <b>Quick Shortcuts</b>
+                <small>Ready</small>
               </p>
-              <p class="fu-cmd"><code>$ ./micpro status</code></p>
+              <div class="fu-actions">
+                <span class="fu-btn">Mute</span>
+                <span class="fu-btn">Podcast</span>
+                <span class="fu-btn is-dark">ON AIR</span>
+              </div>
               <p class="fu-foot">Raycast · Stream Deck · Scripts</p>
             </div>
           )}

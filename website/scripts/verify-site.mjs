@@ -23,6 +23,20 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
+const BANNED_JARGON = [
+  'notary',
+  'notarized',
+  'rfcomm',
+  'ble gatt',
+  'nyquist',
+  'core audio tap',
+  'crc16',
+  'crc32',
+  'sha-256',
+  'gatekeeper',
+  'local ipc',
+];
+
 function startStaticServer(dir) {
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
@@ -64,6 +78,49 @@ async function scrollAndSnap(page, selector, filename, waitMs = 600) {
   await page.screenshot({ path: path.join(outDir, filename) });
 }
 
+async function measureHeroTabs(page, captureTabs = false) {
+  const stepIds = ['overview', 'audio', 'controls', 'eink', 'recordings', 'ready'];
+  const metrics = [];
+
+  for (const id of stepIds) {
+    await page.locator(`[data-step-trigger="${id}"]`).click();
+    await page.waitForTimeout(420);
+    const m = await page.evaluate(() => {
+      const card = document.getElementById('onboard-card');
+      const copy = card?.querySelector('.onboard-copy');
+      const stepper = document.querySelector('.onboard-stepper');
+      const cr = card?.getBoundingClientRect();
+      const sr = stepper?.getBoundingClientRect();
+      return {
+        cardWidth: cr ? Math.round(cr.width * 10) / 10 : 0,
+        cardHeight: cr ? Math.round(cr.height * 10) / 10 : 0,
+        stepperLeft: sr ? Math.round(sr.left * 10) / 10 : 0,
+        stepperWidth: sr ? Math.round(sr.width * 10) / 10 : 0,
+        copyOverflowPx: copy ? Math.max(0, Math.round(copy.scrollHeight - copy.clientHeight)) : 0,
+      };
+    });
+    metrics.push({ id, ...m });
+    if (captureTabs && (id === 'overview' || id === 'eink' || id === 'recordings')) {
+      await page.screenshot({ path: path.join(outDir, `v3-desktop-hero-${id}.png`) });
+    }
+  }
+
+  // Return to overview
+  await page.locator('[data-step-trigger="overview"]').click();
+  await page.waitForTimeout(300);
+
+  const heights = metrics.map((m) => m.cardHeight);
+  const widths = metrics.map((m) => m.cardWidth);
+  const stepperLefts = metrics.map((m) => m.stepperLeft);
+  return {
+    metrics,
+    maxHeightDelta: Math.round((Math.max(...heights) - Math.min(...heights)) * 10) / 10,
+    maxWidthDelta: Math.round((Math.max(...widths) - Math.min(...widths)) * 10) / 10,
+    maxStepperLeftDelta: Math.round((Math.max(...stepperLefts) - Math.min(...stepperLefts)) * 10) / 10,
+    maxCopyOverflowPx: Math.max(...metrics.map((m) => m.copyOverflowPx)),
+  };
+}
+
 async function main() {
   await fs.mkdir(outDir, { recursive: true });
   const { server, port } = await startStaticServer(distDir);
@@ -103,34 +160,55 @@ async function main() {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
 
-    // Hero
-    await page.screenshot({ path: path.join(outDir, 'v2-desktop-hero.png') });
+    const heroStability1440 = await measureHeroTabs(page, true);
 
-    // All sections in order
-    await scrollAndSnap(page, '#how', 'v2-desktop-how.png', 700);
-    await scrollAndSnap(page, '#features', 'v2-desktop-features.png', 700);
-    await scrollAndSnap(page, '#anatomy', 'v2-desktop-anatomy.png', 850);
-    await scrollAndSnap(page, '#protocol', 'v2-desktop-protocol.png', 700);
-    await scrollAndSnap(page, '#ecosystem', 'v2-desktop-ecosystem.png', 600);
-    await scrollAndSnap(page, '#compare', 'v2-desktop-compare.png', 600);
-    await scrollAndSnap(page, '#app-showcase', 'v2-desktop-app.png', 600);
-    await scrollAndSnap(page, '#fasttalk', 'v2-desktop-fasttalk.png', 900);
-    await scrollAndSnap(page, '#privacy', 'v2-desktop-privacy.png', 900);
-    await scrollAndSnap(page, '#cli', 'v2-desktop-cli.png', 600);
-    await scrollAndSnap(page, '#faq', 'v2-desktop-faq.png', 500);
-    await scrollAndSnap(page, '.closing-band', 'v2-desktop-closing.png', 600);
-    await scrollAndSnap(page, '.site-footer', 'v2-desktop-footer.png', 700);
+    // Check rendered copy for banned technical/AI jargon
+    const jargonLeaks = await page.evaluate((banned) => {
+      const text = (document.body.innerText || '').toLowerCase();
+      return banned.filter((word) => text.includes(word));
+    }, BANNED_JARGON);
 
-    // Check every image loaded cleanly after scrolling entire page
-    const brokenImages = await page.evaluate(() => {
-      return Array.from(document.querySelectorAll('img'))
+    // Scroll through every section and capture screenshots
+    await scrollAndSnap(page, '#how', 'v3-desktop-how.png', 700);
+    await scrollAndSnap(page, '#features', 'v3-desktop-features.png', 700);
+    await scrollAndSnap(page, '#anatomy', 'v3-desktop-anatomy.png', 850);
+    await scrollAndSnap(page, '#protocol', 'v3-desktop-protocol.png', 700);
+    await scrollAndSnap(page, '#ecosystem', 'v3-desktop-ecosystem.png', 650);
+    await scrollAndSnap(page, '#compare', 'v3-desktop-compare.png', 600);
+    await scrollAndSnap(page, '#app-showcase', 'v3-desktop-app.png', 600);
+    await scrollAndSnap(page, '#fasttalk', 'v3-desktop-fasttalk.png', 900);
+    await scrollAndSnap(page, '#privacy', 'v3-desktop-privacy.png', 900);
+    await scrollAndSnap(page, '#faq', 'v3-desktop-faq.png', 500);
+    await scrollAndSnap(page, '.closing-band', 'v3-desktop-closing.png', 600);
+    await scrollAndSnap(page, '.site-footer', 'v3-desktop-footer.png', 700);
+
+    // Verify all images loaded cleanly after full page scroll
+    const imageStats = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      const broken = imgs
         .filter((img) => !img.complete || img.naturalWidth === 0)
         .map((img) => img.getAttribute('src'));
+      const logosLoaded = imgs.filter(
+        (img) => (img.getAttribute('src') || '').includes('/media/logos/') && img.naturalWidth > 0,
+      ).length;
+      return { total: imgs.length, broken, logosLoaded };
     });
 
     await context.close();
 
-    // 2. Mobile 390x844
+    // 2. Narrow Desktop 1100x800 (Hero container stability & zero clipping check)
+    const narrowCtx = await browser.newContext({
+      viewport: { width: 1100, height: 800 },
+      deviceScaleFactor: 2,
+    });
+    const nPage = await narrowCtx.newPage();
+    await nPage.goto(url, { waitUntil: 'networkidle' });
+    await nPage.evaluate(() => document.fonts.ready);
+    await nPage.waitForTimeout(700);
+    const heroStability1100 = await measureHeroTabs(nPage, false);
+    await narrowCtx.close();
+
+    // 3. Mobile 390x844
     const mobileCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
@@ -143,19 +221,36 @@ async function main() {
     const overflowMobile = await mPage.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
-    await mPage.screenshot({ path: path.join(outDir, 'v2-mobile-hero.png') });
-    await scrollAndSnap(mPage, '#how', 'v2-mobile-how.png', 600);
-    await scrollAndSnap(mPage, '#fasttalk', 'v2-mobile-fasttalk.png', 800);
-    await scrollAndSnap(mPage, '#privacy', 'v2-mobile-privacy.png', 800);
+    await mPage.screenshot({ path: path.join(outDir, 'v3-mobile-hero.png') });
+    await scrollAndSnap(mPage, '#ecosystem', 'v3-mobile-ecosystem.png', 650);
+    await scrollAndSnap(mPage, '#fasttalk', 'v3-mobile-fasttalk.png', 800);
     await mobileCtx.close();
+
+    const ok =
+      errors.length === 0 &&
+      overflowDesktop <= 0 &&
+      overflowMobile <= 0 &&
+      imageStats.broken.length === 0 &&
+      imageStats.logosLoaded >= 16 &&
+      jargonLeaks.length === 0 &&
+      heroStability1440.maxHeightDelta === 0 &&
+      heroStability1440.maxWidthDelta === 0 &&
+      heroStability1440.maxStepperLeftDelta <= 1 &&
+      heroStability1440.maxCopyOverflowPx === 0 &&
+      heroStability1100.maxHeightDelta === 0 &&
+      heroStability1100.maxStepperLeftDelta <= 1 &&
+      heroStability1100.maxCopyOverflowPx === 0;
 
     console.log(
       JSON.stringify(
         {
-          ok: errors.length === 0 && overflowDesktop <= 0 && overflowMobile <= 0 && brokenImages.length === 0,
+          ok,
           overflowDesktop,
           overflowMobile,
-          brokenImages,
+          imageStats,
+          jargonLeaks,
+          heroStability1440,
+          heroStability1100,
           errors,
           outDir,
         },
@@ -163,7 +258,7 @@ async function main() {
         2,
       ),
     );
-    if (errors.length > 0 || brokenImages.length > 0 || overflowDesktop > 0 || overflowMobile > 0) {
+    if (!ok) {
       process.exitCode = 1;
     }
   } finally {

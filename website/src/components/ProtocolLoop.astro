@@ -6,19 +6,18 @@ import { LOOP_STEPS } from '../data/powerpack';
   <div class="loop-inner">
     <div class="loop-copy">
       <h2 id="loop-title" class="loop-title">
-        Three Bluetooth channels. One silent&nbsp;loop.
+        Clip it on. Everything just&nbsp;works.
       </h2>
 
       <ol class="loop-points">
-        <li><span>01</span>RFCOMM Port 10 stays warm for instant 18-setting DSP edits and backup-first E-Ink&nbsp;uploads.</li>
-        <li><span>02</span>RFCOMM Port 12 streams 48&nbsp;kHz / 96&nbsp;kbps LC3 straight into a native macOS Core Audio&nbsp;Tap.</li>
-        <li><span>03</span>BLE GATT handles FW 2.2.0.4+ wireless WAV→OGG recording exports without touching a&nbsp;cable.</li>
+        <li><span>01</span>Sound clear on every call and recording without plugging in a&nbsp;receiver.</li>
+        <li><span>02</span>Adjust volume, noise canceling, and your collar screen right from your menu&nbsp;bar.</li>
+        <li><span>03</span>Copy saved clips off your mic over Bluetooth without taking it off your&nbsp;collar.</li>
       </ol>
 
       <div class="loop-detail" id="loop-detail" aria-live="polite">
         {LOOP_STEPS.map((step, idx) => (
           <div class:list={['loop-step', { 'is-on': idx === 0 }]} data-loop-panel={idx}>
-            <span class="loop-badge">{step.badge}</span>
             <h3>{step.title}</h3>
             <p>{step.body}</p>
           </div>
@@ -38,7 +37,6 @@ import { LOOP_STEPS } from '../data/powerpack';
         />
       </svg>
 
-      <!-- Centered tactile depicted macOS Menu Bar Medallion -->
       <div class="loop-center" aria-hidden="true">
         <img
           src="/media/app-icon.png"
@@ -49,10 +47,10 @@ import { LOOP_STEPS } from '../data/powerpack';
           loading="lazy"
           decoding="async"
         />
-        <span class="loop-center-tag tabular" id="loop-center-tag">48 kHz LC3</span>
+        <span class="loop-center-tag" id="loop-center-tag">Bluetooth</span>
       </div>
 
-      <div class="loop-nodes" role="group" aria-label="Mic Pro Bluetooth protocol stages">
+      <div class="loop-nodes" role="group" aria-label="Daily workflow with Mic Pro Powerpack">
         {LOOP_STEPS.map((step, idx) => (
           <span class:list={['loop-pin', step.pinClass]}>
             <button
@@ -78,7 +76,7 @@ import { LOOP_STEPS } from '../data/powerpack';
   const progress = document.getElementById('loop-progress') as SVGCircleElement | null;
   const centerTag = document.getElementById('loop-center-tag');
   const detailBox = document.getElementById('loop-detail');
-  const tags = ['BT 5.4', 'Port 10', '48 kHz LC3', 'Audio Tap', 'Spectra E6', 'BLE GATT'];
+  const tags = ['Bluetooth', 'Clear voice', 'Live settings', 'Screen art', 'Recordings', 'Dictate'];
 
   const radius = 196;
   const circumference = 2 * Math.PI * radius;
@@ -104,7 +102,7 @@ import { LOOP_STEPS } from '../data/powerpack';
       const frac = (activeIndex + 1) / nodes.length;
       progress.style.strokeDashoffset = `${circumference * (1 - frac)}`;
     }
-    if (centerTag) centerTag.textContent = tags[activeIndex] ?? '48 kHz LC3';
+    if (centerTag) centerTag.textContent = tags[activeIndex] ?? 'Clear voice';
     if (detailBox) {
       detailBox.classList.remove('is-changing');
       void detailBox.offsetWidth;

@@ -5,41 +5,37 @@ export const FASTTALK = {
   heroHeadline: 'Speak. It’s written.',
   pairingHeadline: 'Speak into your Mic Pro. It’s written in any app on your\u00a0Mac.',
   pairingIntro:
-    'Mic Pro Powerpack is 100% free and open source — sponsored by Fast Talk. Route your receiver-free 48 kHz Insta360 Mic Pro virtual mic straight into Fast Talk for studio-clear wireless dictation without muffled 16 kHz Bluetooth\u00a0compression.',
+    'Mic Pro Powerpack is free and open source — sponsored by Fast Talk. Send your Mic Pro’s clear wireless audio straight into Fast Talk to dictate naturally across the room without muffled Bluetooth\u00a0sound.',
   ctaLabel: 'Explore Fast Talk at fast.talk',
   tagline: 'Write with your voice, in any app on your Mac.',
   modes: [
     {
       id: 'messages' as const,
       label: 'Messages',
-      appLabel: 'Messages · Relaxed mode',
+      appLabel: 'Messages · Relaxed',
       sample:
-        '“Hey, grabbing coffee downstairs — walking back with the Mic Pro clipped on, let’s kick off the design review in five.”',
-      meta: 'Insta360 Mic Pro 48 kHz HD · Natural phrasing',
+        '“Hey, grabbing coffee downstairs — walking back with my mic clipped on, let’s kick off the review in five.”',
     },
     {
       id: 'mail' as const,
       label: 'Mail',
-      appLabel: 'Mail · Polished mode',
+      appLabel: 'Mail · Polished',
       sample:
-        '“Hi team, the notarized macOS build is live on GitHub with bundled liblc3 and native Core Audio Tap routing. Please let me know if you spot anything.”',
-      meta: 'Insta360 Mic Pro 48 kHz HD · Memory spelling active',
+        '“Hi team, the new Mac build is ready to download and works straight over Bluetooth without the receiver. Let me know how it sounds on your next call.”',
     },
     {
       id: 'code' as const,
-      label: 'AI & Code',
-      appLabel: 'Cursor / Claude · Precise mode',
+      label: 'Notes & AI',
+      appLabel: 'Notes & AI · Precise',
       sample:
-        '“Refactor StageSurface to render Frame 0 synchronously inside install(), keeping requestAnimationFrame paused whenever document.hidden is true.”',
-      meta: 'Insta360 Mic Pro 48 kHz HD · Technical identifiers intact',
+        '“Summarize the key decisions from this morning’s call into three short bullet points and draft a friendly follow-up for the design team.”',
     },
     {
       id: 'languages' as const,
       label: '60 Languages',
-      appLabel: 'Any App · Multilingual & Translate',
+      appLabel: 'Any App · 60 Languages',
       sample:
-        '“Switch languages mid-sentence without missing a word, or speak naturally into your collar mic and have clean English land at your cursor.”',
-      meta: 'Insta360 Mic Pro 48 kHz HD · 60 languages supported',
+        '“Switch languages mid-sentence without missing a word, or speak naturally into your collar mic and have clean text land right at your cursor.”',
     },
   ],
   highlights: [
@@ -60,8 +56,8 @@ export const FASTTALK = {
     },
     {
       hue: 'teal',
-      title: 'Zero dongle, zero HFP mud.',
-      text: 'Pick “Insta360 Mic Pro 48 kHz HD” inside Fast Talk so crisp consonants and quiet whispers land cleanly the first\u00a0time.',
+      title: 'Walk around and write.',
+      text: 'Clear wireless audio from your Mic Pro means quiet whispers and quick thoughts land accurately the first\u00a0time.',
     },
   ],
 } as const;

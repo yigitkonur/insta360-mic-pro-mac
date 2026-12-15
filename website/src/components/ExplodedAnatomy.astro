@@ -6,11 +6,11 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
   <div class="container">
     <div class="anatomy-head">
       <h2 id="anatomy-title" class="section-title">
-        Built around the real 38&nbsp;mm&nbsp;transmitter.
+        Made for every part of the&nbsp;mic.
       </h2>
       <p class="section-lede">
-        Every slider and button in Mic Pro Powerpack maps directly to real hardware inside the Insta360 Mic Pro TX —
-        from its 6-color Spectra E6 glass face to the three Bluetooth transports inside its 12.2&nbsp;mm&nbsp;puck.
+        Every control in Mic Pro Powerpack pairs with a real part of the Insta360 Mic Pro —
+        from the color screen on the front to the magnetic back you clip onto your&nbsp;collar.
       </p>
     </div>
 
@@ -18,20 +18,17 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
       <div class="anatomy-stage-col">
         <div class="anatomy-canvas-frame">
           <div class="anatomy-stage-bar">
-            <div class="anatomy-view-pills" role="group" aria-label="3D hardware camera presets">
+            <div class="anatomy-view-pills" role="group" aria-label="3D mic camera angles">
               <button type="button" class="anatomy-view-pill" data-anatomy-view="front">Assembled</button>
               <button type="button" class="anatomy-view-pill is-active" data-anatomy-view="split">Exploded</button>
-              <button type="button" class="anatomy-view-pill" data-anatomy-view="back">Rear &amp; Pogo Pins</button>
+              <button type="button" class="anatomy-view-pill" data-anatomy-view="back">Back</button>
             </div>
-            <span class="anatomy-live-spec tabular" id="anatomy-live-spec">
-              {ANATOMY_LAYERS[1].metric}
-            </span>
           </div>
 
           <canvas
             id="anatomy-3d-canvas"
             class="anatomy-canvas"
-            aria-label="Interactive exploded 3D hardware view of Insta360 Mic Pro"
+            aria-label="Interactive exploded 3D view of Insta360 Mic Pro"
           ></canvas>
 
           <label class="anatomy-slider-bar" for="anatomy-explode-range">
@@ -42,14 +39,13 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
               min="0"
               max="100"
               value="52"
-              aria-label="Exploded hardware separation percentage"
+              aria-label="Exploded view separation"
             />
             <span class="anatomy-slider-val tabular" id="anatomy-explode-val">52%</span>
           </label>
         </div>
       </div>
 
-      <!-- Browser Talk hairline-divided numbered list (zero boxed-card repetition, zero eyebrows) -->
       <div class="anatomy-list" id="anatomy-steps" role="list">
         {ANATOMY_LAYERS.map((item, idx) => (
           <button
@@ -59,13 +55,11 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
             data-anatomy-layer={item.id}
             data-anatomy-explode={item.explodeFocus}
             data-anatomy-yaw={item.yaw}
-            data-anatomy-metric={item.metric}
           >
             <span class="anatomy-index tabular">{item.index}</span>
             <span class="anatomy-row-body">
               <span class="anatomy-row-title">{item.title}</span>
               <span class="anatomy-row-text">{item.body}</span>
-              <span class="anatomy-row-metric tabular">{item.metric}</span>
             </span>
           </button>
         ))}
@@ -81,7 +75,6 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
   const canvas = document.getElementById('anatomy-3d-canvas') as HTMLCanvasElement | null;
   const range = document.getElementById('anatomy-explode-range') as HTMLInputElement | null;
   const rangeVal = document.getElementById('anatomy-explode-val');
-  const liveSpec = document.getElementById('anatomy-live-spec');
   const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-layer]'));
   const viewPills = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-view]'));
 
@@ -117,17 +110,14 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
         setExplodeUI(0);
         anatomy?.setHighlightLayer('all');
         ext?.setViewAngle?.(0, 0.08);
-        if (liveSpec) liveSpec.textContent = '38 mm × 12.2 mm · 19.7 g anodized puck';
       } else if (mode === 'back') {
         setExplodeUI(0.14);
         anatomy?.setHighlightLayer('back-mount');
         ext?.setViewAngle?.(Math.PI, 0.24);
-        if (liveSpec) liveSpec.textContent = 'Magnetic rear pad · Clip rails · 3 gold pogo pins';
       } else {
         setExplodeUI(0.68);
         anatomy?.setHighlightLayer('all');
         ext?.setViewAngle?.(-1.1, 0.16);
-        if (liveSpec) liveSpec.textContent = '5-layer internal hardware stack · Drag to orbit';
       }
     });
   });
@@ -147,9 +137,6 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
       const ext = anatomy as unknown as { setViewAngle?: (yaw: number, pitch?: number) => void };
       ext?.setViewAngle?.(yaw, yaw > 2 ? 0.24 : 0.16);
       setViewPillActive(yaw > 2 ? 'back' : focus < 0.25 ? 'front' : 'split');
-      if (liveSpec && row.dataset.anatomyMetric) {
-        liveSpec.textContent = row.dataset.anatomyMetric;
-      }
     });
   });
 

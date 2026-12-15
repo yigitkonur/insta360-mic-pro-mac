@@ -62,10 +62,10 @@ import FastTalkLogo from './FastTalkLogo.astro';
           <canvas
             id="fasttalk-3d-canvas"
             class="ft-3d-canvas"
-            aria-label="Interactive 3D Insta360 Mic Pro streaming 48 kHz wireless audio into Fast Talk prism"
+            aria-label="Interactive 3D Insta360 Mic Pro streaming clear wireless audio into Fast Talk"
           ></canvas>
         </div>
-        <p class="ft-3d-caption">Drag to orbit · 48 kHz LC3 → Core Audio Tap → Fast Talk</p>
+        <p class="ft-3d-caption">Drag to spin · Mic Pro → Fast Talk</p>
       </div>
     </div>
 
@@ -95,7 +95,6 @@ import FastTalkLogo from './FastTalkLogo.astro';
     label: string;
     appLabel: string;
     sample: string;
-    meta: string;
   }
 
   const modes: ModeItem[] = JSON.parse(

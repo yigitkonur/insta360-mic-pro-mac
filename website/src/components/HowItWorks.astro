@@ -1,27 +1,26 @@
 ---
 import { HOW_FACTS } from '../data/powerpack';
+import FastTalkLogo from './FastTalkLogo.astro';
 ---
 
 <section class="how" id="how" aria-labelledby="how-title">
   <div class="how-inner">
     <div class="how-head">
       <h2 id="how-title" class="how-title">
-        Three steps to studio wireless audio on&nbsp;Mac.
+        Three steps to clear wireless audio on&nbsp;Mac.
       </h2>
       <p class="how-lede">
-        Pair your Insta360 Mic Pro once in macOS Bluetooth Settings, flip on the native 48&nbsp;kHz Virtual Mic,
-        and talk cleanly in Zoom, OBS, or Fast&nbsp;Talk.
+        Pair your Mic Pro once in Bluetooth settings, turn on clear audio, and talk in any app you already&nbsp;use.
       </p>
     </div>
 
     <ol class="how-steps" role="list">
-      <!-- Step 1: Pair Once -->
       <li class="how-step">
         <div class="how-visual is-pair">
           <img
             class="how-3d-art"
             src="/media/3d/step-pair.webp"
-            alt="3D Insta360 Mic Pro transmitter pairing over Bluetooth 5.4"
+            alt="3D Insta360 Mic Pro connecting over Bluetooth"
             width="900"
             height="720"
             loading="lazy"
@@ -29,15 +28,15 @@ import { HOW_FACTS } from '../data/powerpack';
           />
           <div class="ui-panel hp hp-wake" aria-hidden="true">
             <div class="hp-head">
-              <strong>Mic Pro TX B3P67G</strong>
+              <strong>Insta360 Mic Pro</strong>
               <span class="ui-pill"><i></i>Connected</span>
             </div>
             <ol class="hp-wake-steps">
-              <li class="is-done">Paired in macOS Bluetooth</li>
+              <li class="is-done">Paired in Mac Bluetooth</li>
               <li class="is-done">Power button tapped once</li>
-              <li class="is-now">RFCOMM Port 10 + 12 warm</li>
+              <li class="is-now">Ready in your menu bar</li>
             </ol>
-            <p class="hp-note">Auto-detects your mic every time you clip it on. 94% battery.</p>
+            <p class="hp-note">Reconnects automatically every time you clip it on. 94% battery.</p>
           </div>
         </div>
         <p class="how-caption">
@@ -45,18 +44,17 @@ import { HOW_FACTS } from '../data/powerpack';
             <path d="M6.5 5.5 13.5 12.5 10 16V4l3.5 3.5-7 7" />
           </svg>
           <span>
-            <strong>Pair once over Bluetooth.</strong> Drag Mic Pro Powerpack.app into Applications and press the transmitter’s power key once when asked. No USB-C receiver&nbsp;needed.
+            <strong>Pair once over Bluetooth.</strong> Open Mic Pro Powerpack and press the mic’s power button once when asked. No USB-C receiver&nbsp;needed.
           </span>
         </p>
       </li>
 
-      <!-- Step 2: Enable 48 kHz Virtual Mic -->
       <li class="how-step">
         <div class="how-visual is-audio">
           <img
             class="how-3d-art"
             src="/media/3d/step-48k.webp"
-            alt="3D 48 kHz LC3 acoustic prism feeding macOS Core Audio Tap"
+            alt="3D clear wireless audio stream to Mac apps"
             width="900"
             height="720"
             loading="lazy"
@@ -64,21 +62,23 @@ import { HOW_FACTS } from '../data/powerpack';
           />
           <div class="ui-panel hp hp-connect" aria-hidden="true">
             <div class="hp-head">
-              <strong>Virtual Microphone</strong>
-              <span class="ui-btn is-primary">48 kHz Active</span>
+              <strong>Clear Microphone</strong>
+              <span class="ui-btn is-primary">On</span>
             </div>
             <div class="ui-row">
-              <b class="ui-avatar is-ft">F</b>
-              <span class="ui-main"><strong>Fast Talk</strong><span>Wireless Mac dictation</span></span>
-              <span class="ui-status is-work"><i></i>48 kHz</span>
+              <span class="ui-logo is-ft">
+                <FastTalkLogo height={15} markOnly />
+              </span>
+              <span class="ui-main"><strong>Fast Talk</strong><span>Voice typing anywhere</span></span>
+              <span class="ui-status is-work"><i></i>Listening</span>
             </div>
             <div class="ui-row">
-              <b class="ui-avatar is-zoom">Z</b>
-              <span class="ui-main"><strong>Zoom &amp; Meet</strong><span>Zero HFP fallback</span></span>
+              <img class="ui-logo-img" src="/media/logos/zoom.webp" alt="" width="28" height="28" loading="eager" />
+              <span class="ui-main"><strong>Zoom &amp; Meet</strong><span>Clear voice on calls</span></span>
             </div>
             <div class="ui-row">
-              <b class="ui-avatar is-obs">O</b>
-              <span class="ui-main"><strong>OBS Studio</strong><span>Native Core Audio Tap</span></span>
+              <img class="ui-logo-img" src="/media/logos/obs.webp" alt="" width="28" height="28" loading="eager" />
+              <span class="ui-main"><strong>OBS Studio</strong><span>Ready to record</span></span>
             </div>
           </div>
         </div>
@@ -87,34 +87,28 @@ import { HOW_FACTS } from '../data/powerpack';
             <path d="M3 10h2.5l2-5.5 3 11 2-5.5H17" />
           </svg>
           <span>
-            <strong>Turn on 48&nbsp;kHz Virtual Mic.</strong> Powerpack decodes RFCOMM Port 12 with bundled liblc3 and registers a native macOS Core Audio Tap — zero BlackHole&nbsp;drivers.
+            <strong>Turn on clear wireless audio.</strong> Powerpack makes your mic show up with full studio clarity in Zoom, OBS, and Fast Talk — no extra drivers to&nbsp;install.
           </span>
         </p>
       </li>
 
-      <!-- Step 3: Tune DSP & Paint E-Ink -->
       <li class="how-step">
         <div class="how-visual is-studio">
           <img
             class="how-3d-art"
             src="/media/3d/step-studio.webp"
-            alt="3D Mic Pro transmitter with Spectra E6 display and brushed aluminum DSP pegs"
+            alt="3D Mic Pro with custom screen and live controls"
             width="900"
             height="720"
             loading="lazy"
             decoding="async"
           />
           <div class="ui-panel hp hp-task" aria-hidden="true">
-            <p class="ui-label">Live Menu Bar Studio</p>
-            <p class="hp-field">Studio Profile · +2 dB · Low-Cut On · Spectra E6 Synced</p>
-            <div class="ui-chips">
-              <span>18 Live DSP</span>
-              <span>6-Color E-Ink</span>
-              <span>BLE Files</span>
-            </div>
+            <p class="ui-label">Quick Controls</p>
+            <p class="hp-field">Podcast voice · Noise canceling low · Screen synced</p>
             <div class="hp-foot">
-              <span>Hardware backup saved automatically</span>
-              <span class="ui-btn is-primary">Sync TX</span>
+              <span>Previous screen backed up automatically</span>
+              <span class="ui-btn is-primary">Update</span>
             </div>
           </div>
         </div>
@@ -126,7 +120,7 @@ import { HOW_FACTS } from '../data/powerpack';
             <circle cx="7" cy="14" r="1.5" />
           </svg>
           <span>
-            <strong>Control every detail live.</strong> Switch voice profiles, trigger LED locate strobes, pull Bluetooth recordings, and paint 6-color E-Ink art straight from your&nbsp;Mac.
+            <strong>Control everything from your desk.</strong> Switch voice presets, flash the light to find your mic, copy recordings, and customize the collar&nbsp;screen.
           </span>
         </p>
       </li>
