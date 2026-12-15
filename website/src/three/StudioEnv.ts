@@ -37,6 +37,9 @@ export function createStudioEnvironment(renderer: THREE.WebGLRenderer) {
 
   panel(2.5, 12, -4.5, -1, -7, '#272c39', 0.46, -0.42);
   panel(1.0, 13, 4.5, -1, 7, '#e4efff', 2.4, -0.52);
+  // Narrow grazing strips separate the rear collar and the three grille lips.
+  panel(0.72, 9, -7, 2, -3, '#ffd3a4', 4.4, 0.18);
+  panel(0.58, 8, 6, -2, 3, '#bddaff', 4.1, -0.24);
   const generator = new THREE.PMREMGenerator(renderer);
   const target = generator.fromScene(room, 0.035, 0.1, 40, { size: 128 });
   for (const child of room.children) {

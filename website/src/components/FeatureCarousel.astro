@@ -1,0 +1,170 @@
+---
+import { FEATURE_CARDS } from '../data/powerpack';
+---
+
+<section class="features" id="features" aria-labelledby="features-title">
+  <div class="features-inner">
+    <div class="features-head">
+      <div>
+        <h2 id="features-title" class="features-title">
+          One collar mic. Six Mac-native&nbsp;superpowers.
+        </h2>
+        <p class="features-lede">
+          Every undocumented channel inside the Insta360 Mic Pro transmitter, distilled into fast native SwiftUI tools and bespoke 3D-visualized&nbsp;workflows.
+        </p>
+      </div>
+      <div class="features-nav">
+        <button type="button" class="features-btn" id="feats-prev" aria-controls="feats-track" aria-label="Previous feature cards">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M12 4.5 6.5 10l5.5 5.5" />
+          </svg>
+        </button>
+        <button type="button" class="features-btn" id="feats-next" aria-controls="feats-track" aria-label="Next feature cards">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M8 4.5 13.5 10 8 15.5" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <ul class="feats" id="feats-track" role="list" tabindex="0" aria-label="Mic Pro Powerpack feature gallery">
+    {FEATURE_CARDS.map((card) => (
+      <li class="feat">
+        <div class:list={['feat-art', card.tint]}>
+          <img
+            class="feat-3d-img"
+            src={card.art}
+            alt=""
+            width="840"
+            height="840"
+            loading="eager"
+            decoding="async"
+          />
+
+          {card.id === 'lc3' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>Insta360 Mic Pro 48 kHz HD</b>
+                <em class="fu-ok"><i></i>Live</em>
+              </p>
+              <p class="fu-row">
+                <span><b>RFCOMM Port 12</b><small>96 kbps LC3 · 24 kHz Nyquist</small></span>
+                <span class="fu-pill-mono">48 kHz</span>
+              </p>
+              <div class="fu-meter"><span></span></div>
+            </div>
+          )}
+
+          {card.id === 'dsp' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>TX Live Controls</b>
+                <small>Port 10</small>
+              </p>
+              <div class="fu-seg">
+                <span class="is-on">Studio</span>
+                <span>Noisy</span>
+                <span>Podcast</span>
+              </div>
+              <p class="fu-foot">Gain +2 dB · Low-Cut On · 32-Bit Float</p>
+            </div>
+          )}
+
+          {card.id === 'eink' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>Spectra E6 Studio</b>
+                <em class="fu-ok"><i></i>Backed up</em>
+              </p>
+              <div class="fu-swatches">
+                <i class="is-k"></i><i class="is-w"></i><i class="is-y"></i><i class="is-r"></i><i class="is-b"></i><i class="is-g"></i>
+                <small>240 × 208 px</small>
+              </div>
+              <p class="fu-foot">Photo · Badge · QR · AI Art</p>
+            </div>
+          )}
+
+          {card.id === 'ble' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>Onboard Recordings</b>
+                <em class="fu-ok"><i></i>CRC OK</em>
+              </p>
+              <p class="fu-row">
+                <span><b>audio_261215_32bit.ogg</b><small>FW 2.2.0.4 BLE GATT bridge</small></span>
+                <span class="fu-pill-mono">04:12</span>
+              </p>
+            </div>
+          )}
+
+          {card.id === 'menubar' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>Mic Pro · 80%</b>
+                <span class="fu-btn is-dark">Listen 48k</span>
+              </p>
+              <div class="fu-actions">
+                <span class="fu-btn">Mute</span>
+                <span class="fu-btn">Record</span>
+                <span class="fu-btn">+2 dB</span>
+              </div>
+            </div>
+          )}
+
+          {card.id === 'cli' && (
+            <div class="fu" aria-hidden="true">
+              <p class="fu-head">
+                <b>Local IPC CLI</b>
+                <small>0 ports</small>
+              </p>
+              <p class="fu-cmd"><code>$ ./micpro status</code></p>
+              <p class="fu-foot">Raycast · Stream Deck · Scripts</p>
+            </div>
+          )}
+        </div>
+
+        <h3>{card.title}</h3>
+        <p>{card.body}</p>
+        <a
+          class="feat-link"
+          href={card.href}
+          data-jump-hero-step={card.heroStep || undefined}
+        >
+          <span>{card.cta}</span>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M5 11 11 5M6 5h5v5" />
+          </svg>
+        </a>
+      </li>
+    ))}
+  </ul>
+</section>
+
+<script>
+  const track = document.getElementById('feats-track');
+  const prev = document.getElementById('feats-prev') as HTMLButtonElement | null;
+  const next = document.getElementById('feats-next') as HTMLButtonElement | null;
+
+  if (track && prev && next) {
+    const syncButtons = () => {
+      prev.disabled = track.scrollLeft <= 6;
+      next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 6;
+    };
+
+    const stepWidth = () => {
+      const first = track.querySelector<HTMLElement>('.feat');
+      return first ? first.getBoundingClientRect().width + 20 : 380;
+    };
+
+    prev.addEventListener('click', () => {
+      track.scrollBy({ left: -stepWidth(), behavior: 'smooth' });
+    });
+    next.addEventListener('click', () => {
+      track.scrollBy({ left: stepWidth(), behavior: 'smooth' });
+    });
+    track.addEventListener('scroll', syncButtons, { passive: true });
+    window.addEventListener('resize', syncButtons, { passive: true });
+    syncButtons();
+  }
+</script>

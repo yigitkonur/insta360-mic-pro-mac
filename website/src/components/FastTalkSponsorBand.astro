@@ -4,67 +4,125 @@ import { POWERPACK } from '../data/powerpack';
 import FastTalkLogo from './FastTalkLogo.astro';
 ---
 
-<section class="ft-band band-reveal" id="fasttalk" aria-labelledby="ft-title">
+<section class="ft-band" id="fasttalk" aria-labelledby="ft-title">
   <div class="container">
-    <div class="ft-frame">
-      <div class="ft-top">
-        <a
-          class="ft-sponsor-lockup"
-          href={FASTTALK.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Sponsored by Fast Talk"
-        >
-          <span>Sponsored by</span>
-          <FastTalkLogo height={24} />
-        </a>
+    <!-- Clean architectural hairline header inside the obsidian band (zero nested box bloat) -->
+    <div class="ft-top">
+      <a
+        class="ft-sponsor-lockup"
+        href={FASTTALK.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Sponsored by Fast Talk"
+      >
+        <span class="ft-sponsor-word">Sponsored by</span>
+        <FastTalkLogo height={24} />
+      </a>
 
-        <a class="ft-cta" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
-          <span>{FASTTALK.ctaLabel}</span>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M4.5 11.5L11.5 4.5M11.5 4.5H5.5M11.5 4.5V10.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </a>
-      </div>
+      <a class="ft-cta" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
+        <span>{FASTTALK.ctaLabel}</span>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.5 11.5L11.5 4.5M11.5 4.5H5.5M11.5 4.5V10.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </a>
+    </div>
 
-      <div class="ft-hero-grid">
-        <div>
-          <h2 id="ft-title" class="ft-headline">{FASTTALK.pairingHeadline}</h2>
-          <p class="ft-intro">{FASTTALK.pairingIntro}</p>
+    <!-- Main 2-column showcase: Left editorial serif + interactive dictation demo, Right live Codex 3D obsidian sculpture -->
+    <div class="ft-hero-grid">
+      <div class="ft-copy-col">
+        <h2 id="ft-title" class="ft-headline">{FASTTALK.pairingHeadline}</h2>
+        <p class="ft-intro">{FASTTALK.pairingIntro}</p>
+
+        <div class="ft-mode-bar" role="tablist" aria-label="Fast Talk dictation mode preview">
+          {FASTTALK.modes.map((m, idx) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={['ft-mode-btn', { 'is-active': idx === 0 }]}
+              aria-selected={idx === 0 ? 'true' : 'false'}
+              data-ft-mode={m.id}
+              data-ft-index={idx}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
-        <div class="ft-pipeline" aria-label="Insta360 Mic Pro 48 kHz wireless dictation pipeline">
-          <div class="ft-pipe-chain">
-            <span class="ft-node">Mic Pro · 48 kHz LC3</span>
-            <span class="ft-pipe-arrow" aria-hidden="true">→</span>
-            <span class="ft-node">Core Audio Tap</span>
-            <span class="ft-pipe-arrow" aria-hidden="true">→</span>
-            <span class="ft-node is-accent">Fast Talk</span>
-          </div>
-
-          <div class="ft-dictation-box">
-            “Hold a key, talk into your collar mic across the room, and clean text lands at your cursor in Slack, Mail, or your editor.”
-          </div>
-
-          <div class="ft-dictation-meta">
-            <span class="ft-live-dot">{POWERPACK.virtualMicName}</span>
-            <span>60 languages · Any Mac app</span>
+        <div class="ft-quote-block" aria-live="polite">
+          <p class="ft-quote-text" id="ft-quote-text">{FASTTALK.modes[0].sample}</p>
+          <div class="ft-quote-meta">
+            <span class="ft-live-dot" id="ft-quote-app">{FASTTALK.modes[0].appLabel}</span>
+            <span id="ft-quote-input">{POWERPACK.virtualMicName}</span>
           </div>
         </div>
       </div>
 
-      <div class="ft-features">
-        {FASTTALK.highlights.map((item) => (
-          <div class="ft-feature-item">
-            <span class="ft-feature-label">
-              <span class:list={['ft-hue-dot', item.hue]} aria-hidden="true"></span>
-              <span>{item.label}</span>
-            </span>
-            <h3>{item.title}</h3>
-            <p>{item.text}</p>
-          </div>
-        ))}
+      <div class="ft-3d-col">
+        <div class="ft-3d-frame">
+          <canvas
+            id="fasttalk-3d-canvas"
+            class="ft-3d-canvas"
+            aria-label="Interactive 3D Insta360 Mic Pro streaming 48 kHz wireless audio into Fast Talk prism"
+          ></canvas>
+        </div>
+        <p class="ft-3d-caption">Drag to orbit · 48 kHz LC3 → Core Audio Tap → Fast Talk</p>
       </div>
     </div>
+
+    <!-- Hairline-divided 4-column Fast Talk highlights (zero eyebrows, inline colored state dot) -->
+    <ul class="ft-features" role="list">
+      {FASTTALK.highlights.map((item) => (
+        <li class="ft-feature-item">
+          <h3>
+            <span class:list={['ft-hue-dot', item.hue]} aria-hidden="true"></span>
+            <span>{item.title}</span>
+          </h3>
+          <p>{item.text}</p>
+        </li>
+      ))}
+    </ul>
   </div>
 </section>
+
+<script id="ft-modes-json" type="application/json" set:html={JSON.stringify(FASTTALK.modes)}></script>
+
+<script>
+  import { mountFastTalkStage } from '../three/FastTalk3DController';
+  import type { FastTalkModeId } from '../three/types';
+
+  interface ModeItem {
+    id: FastTalkModeId;
+    label: string;
+    appLabel: string;
+    sample: string;
+    meta: string;
+  }
+
+  const modes: ModeItem[] = JSON.parse(
+    document.getElementById('ft-modes-json')?.textContent ?? '[]',
+  );
+  const canvas = document.getElementById('fasttalk-3d-canvas') as HTMLCanvasElement | null;
+  const quoteEl = document.getElementById('ft-quote-text');
+  const appEl = document.getElementById('ft-quote-app');
+  const btns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ft-mode]'));
+
+  const ftStage = canvas ? mountFastTalkStage(canvas) : null;
+
+  btns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.ftIndex ?? '0');
+      const item = modes[idx];
+      if (!item) return;
+      btns.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (quoteEl) quoteEl.textContent = item.sample;
+      if (appEl) appEl.textContent = item.appLabel;
+      ftStage?.setMode(item.id);
+    });
+  });
+
+  (window as unknown as Record<string, unknown>).__micproFastTalk = ftStage;
+</script>

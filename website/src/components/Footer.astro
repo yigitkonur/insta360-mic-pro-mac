@@ -7,54 +7,117 @@ import FastTalkLogo from './FastTalkLogo.astro';
 <section class="closing-band" aria-labelledby="closing-title">
   <div class="closing-card">
     <div class="closing-copy">
-      <h2 id="closing-title">Free forever. Signed, notarized, ready in 10&nbsp;seconds.</h2>
+      <h2 id="closing-title">
+        Free forever. Signed, notarized, ready in 10&nbsp;seconds.
+      </h2>
       <p>
         v{POWERPACK.version} · {POWERPACK.requirements} · {POWERPACK.license}.
       </p>
+
+      <div class="ink-actions">
+        <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>
+          Download .dmg ({POWERPACK.dmgSizeLabel})
+        </a>
+        <a class="ink-btn" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
+          View Source on GitHub
+        </a>
+        <a class="ink-btn" href={POWERPACK.shaUrl} target="_blank" rel="noopener noreferrer">
+          SHA-256
+        </a>
+      </div>
     </div>
 
-    <div class="closing-actions">
-      <a class="btn btn-primary" href={POWERPACK.dmgUrl}>
-        <span>Download .dmg ({POWERPACK.dmgSizeLabel})</span>
-      </a>
-      <a class="btn btn-glass" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
-        <span>View Source on GitHub</span>
-      </a>
-      <a class="btn btn-glass" href={POWERPACK.shaUrl} target="_blank" rel="noopener noreferrer">
-        <span>SHA-256</span>
-      </a>
+    <div class="closing-art">
+      <img
+        src="/media/3d/closing-dmg-mic.webp"
+        alt="3D Insta360 Mic Pro transmitter beside a translucent glass macOS DMG crystal monolith"
+        width="960"
+        height="720"
+        loading="lazy"
+        decoding="async"
+      />
     </div>
   </div>
 </section>
 
 <footer class="site-footer">
-  <div class="container">
+  <div class="footer-frame">
     <div class="footer-top">
-      <nav class="footer-links" aria-label="Footer">
-        <a href={POWERPACK.releaseUrl} target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href={`${POWERPACK.repoUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">Privacy</a>
-        <a href={`${POWERPACK.repoUrl}/blob/main/ACKNOWLEDGEMENTS.md`} target="_blank" rel="noopener noreferrer">Credits</a>
-        <a href={`${POWERPACK.repoUrl}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">MIT License</a>
-      </nav>
+      <div class="footer-brand">
+        <a class="topbar-brand" href="#top">
+          <img src="/media/app-icon.png" alt="" width="28" height="28" class="topbar-icon" loading="lazy" decoding="async" />
+          <span class="topbar-name">{POWERPACK.name}</span>
+        </a>
+        <p class="footer-tagline">
+          The free, open-source, Apple-notarized macOS studio for Insta360 Mic Pro — receiver-free 48&nbsp;kHz LC3 audio, live DSP, 6-color E-Ink, and Bluetooth&nbsp;recordings.
+        </p>
+        <a
+          class="footer-sponsor"
+          href={FASTTALK.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Sponsored by Fast Talk — visit fast.talk"
+        >
+          <span>Sponsored by</span>
+          <FastTalkLogo height={17} />
+        </a>
+      </div>
 
-      <a
-        class="footer-sponsor"
-        href={FASTTALK.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Sponsored by Fast Talk — visit fast.talk"
-      >
-        <span>Sponsored by</span>
-        <FastTalkLogo height={18} />
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <div class="footer-col">
+          <h2 class="footer-head" id="footer-col-1">Explore</h2>
+          <ul role="list" aria-labelledby="footer-col-1">
+            <li><a href="#onboarding">Interactive 3D</a></li>
+            <li><a href="#how">How it works</a></li>
+            <li><a href="#features">Six superpowers</a></li>
+            <li><a href="#anatomy">Exploded hardware</a></li>
+            <li><a href="#protocol">Bluetooth loop</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-head" id="footer-col-2">Audio &amp; App</h2>
+          <ul role="list" aria-labelledby="footer-col-2">
+            <li><a href="#ecosystem">Compatible Mac apps</a></li>
+            <li><a href="#compare">48 kHz vs 16 kHz HFP</a></li>
+            <li><a href="#app-showcase">Native SwiftUI app</a></li>
+            <li><a href="#cli">Local IPC CLI</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-head" id="footer-col-3">Project</h2>
+          <ul role="list" aria-labelledby="footer-col-3">
+            <li><a href={POWERPACK.releaseUrl} target="_blank" rel="noopener noreferrer">Releases ↗</a></li>
+            <li><a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub Source ↗</a></li>
+            <li><a href={`${POWERPACK.repoUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">Privacy Policy ↗</a></li>
+            <li><a href={`${POWERPACK.repoUrl}/blob/main/ACKNOWLEDGEMENTS.md`} target="_blank" rel="noopener noreferrer">Credits ↗</a></li>
+            <li><a href={`${POWERPACK.repoUrl}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">MIT License ↗</a></li>
+          </ul>
+        </div>
+      </nav>
+    </div>
+
+    <div class="footer-meta">
+      <p>
+        Independent MIT-licensed community tool built on{' '}
+        <a href="https://github.com/george-wyy/mic-pro-mac" target="_blank" rel="noopener noreferrer">george-wyy/mic-pro-mac ↗</a>{' '}
+        &amp;{' '}
+        <a href="https://github.com/google/liblc3" target="_blank" rel="noopener noreferrer">google/liblc3 ↗</a>.
+        Insta360 and Mic Pro are trademarks of their respective owners.
+      </p>
+      <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer" class="footer-meta-ft">
+        Dictation partner: Fast Talk (fast.talk) ↗
       </a>
     </div>
+  </div>
 
-    <div class="footer-bottom">
-      <div class="footer-signoff">{POWERPACK.name}</div>
-      <p class="footer-legal">
-        Independent MIT-licensed community tool built on <a href="https://github.com/george-wyy/mic-pro-mac" target="_blank" rel="noopener noreferrer">george-wyy/mic-pro-mac</a> &amp; <a href="https://github.com/google/liblc3" target="_blank" rel="noopener noreferrer">google/liblc3</a>. Insta360 and Mic Pro are trademarks of their respective owners.
-      </p>
-    </div>
+  <!-- Browser Talk inspired interactive Bayer-dithered 48 kHz acoustic horizon -->
+  <div class="footer-sky" data-footer-waves aria-hidden="true">
+    <canvas></canvas>
+    <span class="footer-tip" hidden></span>
   </div>
 </footer>
+
+<script src="/footer-waves.js" defer></script>

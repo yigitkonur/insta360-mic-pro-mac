@@ -53,7 +53,7 @@ export function mountOnboardingStage(
 ): OnboardingStageHandle {
   const surface = new StageSurface(canvas, true);
   lightProduct(surface.scene);
-  const mic = new MicProModel(surface.request);
+  const mic = new MicProModel(surface.invalidate);
   const beam = new LC3WaveBeam(),
     dock = new ControlDockArtifact(),
     packets = new BluetoothPacketRings(),
@@ -68,13 +68,21 @@ export function mountOnboardingStage(
     time = 0,
     strobe = 1,
     frameSeek = false;
+  let pulseStarted = -Infinity;
+  let pulseTimer: number | undefined;
+  const pulseDuration = 900;
+  const cancelPulse = () => {
+    window.clearTimeout(pulseTimer);
+    pulseStarted = -Infinity;
+  };
   let dsp: DspPresetId = 'studio',
     audio: AudioCompareMode = 'lc3-48k',
     preset: EInkPresetId = 'cyberpunk-cat',
     label = '';
   const state = { ...shots[step] },
     led = new THREE.Color(state.led),
-    targetLed = new THREE.Color();
+    targetLed = new THREE.Color(),
+    packetAccent = new THREE.Color('#4fffc1');
   const keys = ['x', 'y', 'size', 'yaw', 'pitch', 'roll', 'explode'] as const;
   const screenForStep = () =>
     mic.screen.setPreset(step === 'overview' ? 'cyberpunk-cat' : preset, step === 'overview' ? '' : label);
@@ -101,7 +109,9 @@ export function mountOnboardingStage(
       'YXZ',
     );
     mic.setExplode(state.explode);
-    mic.setLedColor(led, 0.4);
+    const filePulse = unit((performance.now() - pulseStarted) / pulseDuration);
+    const packetLight = (1 - THREE.MathUtils.smoothstep(filePulse, 0.22, 1)) * 0.7;
+    mic.setLedColor(targetLed.copy(led).lerp(packetAccent, packetLight), 0.4 + packetLight);
     strobe = Math.min(1, strobe + dt / 0.86);
     if (snap) strobe = 1;
     mic.setSpectraRing(step === 'eink' && strobe === 1);
@@ -124,7 +134,7 @@ export function mountOnboardingStage(
       packets.position.set(1.05, 0.05, 1.05);
       packets.scale.setScalar(0.9);
       packets.rotation.z = 0.21;
-      packets.pose(time);
+      packets.pose(time, filePulse);
     }
     if (check.visible) {
       check.position.set(1.0, -0.53, 1.45);
@@ -137,6 +147,7 @@ export function mountOnboardingStage(
   return {
     setStep(next) {
       if (step !== next) {
+        cancelPulse();
         step = next;
         time = 0;
         orbit.reset();
@@ -162,7 +173,18 @@ export function mountOnboardingStage(
       strobe = 0;
       live();
     },
+    triggerFilePulse() {
+      if (step !== 'recordings') return;
+      cancelPulse();
+      pulseStarted = performance.now();
+      pulseTimer = window.setTimeout(() => {
+        pulseStarted = -Infinity;
+        surface.invalidate();
+      }, pulseDuration);
+      live();
+    },
     seekPose(next, localT, yaw = 0, pitch = 0) {
+      cancelPulse();
       step = next;
       time = unit(localT);
       strobe = 1;
@@ -173,6 +195,7 @@ export function mountOnboardingStage(
       surface.seek();
     },
     dispose() {
+      cancelPulse();
       orbit.dispose();
       mic.dispose();
       for (const node of Object.values(artifacts)) node.dispose();

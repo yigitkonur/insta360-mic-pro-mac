@@ -1,14 +1,16 @@
 :root {
   color-scheme: light;
 
-  /* Architectural gallery surfaces (Browser Talk DESIGN.md) */
-  --bg-canvas: #f6f7f8;
+  /* Browser Talk Gallery-White Architectural Surfaces */
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
+  --bg-cool: #f6f7f8;
   --bg-muted: #f0f2f4;
-  --bg-pill: #eef0f4;
+  --bg-pill: #f1f2f4;
   --bg-stone: #f1f1ef;
+  --bg-well: #fafbfc;
 
-  /* Ink & interactive accents */
+  /* Ink & Functional Accents */
   --ink-primary: #0b0d12;
   --ink-hover: #23262e;
   --ink-body: #171a1f;
@@ -18,16 +20,20 @@
   --accent-emerald: #16834b;
   --accent-emerald-tint: #eaf6ef;
   --accent-amber: #b58835;
+  --accent-amber-tint: #fff1de;
+  --accent-sky: #6cbee4;
 
-  /* Borders */
+  /* Hairline Borders */
   --border-subtle: #e0e3e7;
   --border-strong: #c8ced6;
-  --border-glass: rgba(255, 255, 255, 0.86);
+  --border-button: #d9ddd8;
+  --border-glass: rgba(255, 255, 255, 0.88);
+  --slab-edge: #e9ebef;
 
-  /* Liquid-glass onboarding chrome (Browser Talk 3D onboarding screenshots) */
-  --glass-card: rgba(255, 255, 255, 0.80);
-  --glass-pill: rgba(255, 255, 255, 0.72);
-  --glass-track: rgba(226, 232, 244, 0.56);
+  /* Liquid-glass onboarding chrome (Hero) */
+  --glass-card: rgba(255, 255, 255, 0.82);
+  --glass-pill: rgba(255, 255, 255, 0.76);
+  --glass-track: rgba(226, 232, 244, 0.58);
   --glass-shadow: 0 28px 72px rgba(24, 34, 62, 0.14), 0 4px 18px rgba(24, 34, 62, 0.06);
   --glass-pill-shadow: 0 6px 20px rgba(24, 34, 62, 0.09);
 
@@ -39,19 +45,19 @@
   --eink-blue: #1d5ec2;
   --eink-green: #2e7d52;
 
-  /* Scoped Fast Talk dark sponsor tokens (yigmir/fasttalk-website tokens.css) */
+  /* Scoped Fast Talk dark sponsor tokens (yigmir/fasttalk-website) */
   --ft-hue: 305;
   --ft-bg: oklch(16% 0.008 var(--ft-hue));
   --ft-surface: oklch(20% 0.011 var(--ft-hue));
-  --ft-outline: oklch(34% 0.02 var(--ft-hue));
+  --ft-outline: oklch(32% 0.018 var(--ft-hue));
   --ft-text: oklch(96% 0.005 var(--ft-hue));
-  --ft-text-secondary: oklch(78% 0.01 var(--ft-hue));
-  --ft-text-tertiary: oklch(64% 0.015 var(--ft-hue));
+  --ft-text-secondary: oklch(79% 0.01 var(--ft-hue));
+  --ft-text-tertiary: oklch(65% 0.014 var(--ft-hue));
   --ft-orange: oklch(76% 0.18 55);
-  --ft-blue: oklch(70% 0.17 258);
-  --ft-purple: oklch(70% 0.19 300);
-  --ft-teal: oklch(78% 0.15 190);
-  --ft-green: oklch(82% 0.21 128);
+  --ft-blue: oklch(72% 0.17 258);
+  --ft-purple: oklch(72% 0.18 300);
+  --ft-teal: oklch(79% 0.15 190);
+  --ft-green: oklch(82% 0.2 128);
 
   /* Typography */
   --font-display: 'Google Sans Flex', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -59,16 +65,35 @@
   --font-serif: 'STIX Two Text', ui-serif, Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Radii */
-  --radius-control: 10px;
+  /* Browser Talk Scale & Spatial Rhythm */
+  --title-size: clamp(32px, 3.8vw, 48px);
+  --gutter: clamp(20px, 5vw, 72px);
+  --section-space: clamp(88px, 10.5vw, 148px);
+  --max-width: 1440px;
+  --narrow-width: 920px;
+
+  /* Radii (Nested Frame Progression) */
+  --radius-control: 9px;
   --radius-card: 16px;
+  --radius-frame: 20px;
   --radius-window: 26px;
+  --radius-band: 28px;
   --radius-pill: 999px;
 
-  /* Spacing & motion */
-  --gutter: clamp(20px, 5vw, 68px);
-  --section-gap: clamp(88px, 10vw, 144px);
-  --max-width: 1240px;
+  /* Motion */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 1200px) {
+  :root {
+    --title-size: clamp(30px, 4.2vw, 40px);
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --title-size: 32px;
+    --section-space: clamp(68px, 12vw, 96px);
+  }
 }

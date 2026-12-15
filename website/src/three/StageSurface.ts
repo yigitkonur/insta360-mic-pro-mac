@@ -40,7 +40,18 @@ export class StageSurface {
     this.environment = createStudioEnvironment(this.renderer);
     this.scene.environment = this.environment.texture;
     this.camera.position.z = 14;
-    this.resize = new ResizeObserver(() => this.request());
+    this.resize = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = canvas;
+      if (clientWidth === this.w && clientHeight === this.h) return;
+      if (!clientWidth || !clientHeight) {
+        this.w = clientWidth;
+        this.h = clientHeight;
+        this.stop();
+        return;
+      }
+      if (!this.w || !this.h || !this.continuous || this.paused) this.renderOnce();
+      this.request();
+    });
     this.resize.observe(canvas);
     this.intersection = new IntersectionObserver((entries) => {
       this.onScreen = entries[entries.length - 1].isIntersecting;
@@ -62,59 +73,76 @@ export class StageSurface {
     else this.skipped.delete(event.target);
     this.visibilityChanged();
   };
-  private visibilityChanged = () => {
+  private stop() {
     cancelAnimationFrame(this.scheduled);
     this.scheduled = this.previous = 0;
+  }
+  private get paused() {
+    return !this.onScreen || this.skipped.size > 0 || document.hidden || this.motion.matches || this.frozen;
+  }
+  private visibilityChanged = () => {
+    this.stop();
+    if (this.onScreen && !this.skipped.size && !document.hidden && this.motion.matches) this.renderOnce();
     this.request();
   };
   private size() {
-    const w = Math.max(1, this.canvas.clientWidth),
-      h = Math.max(1, this.canvas.clientHeight);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) {
+      this.w = w;
+      this.h = h;
+      return false;
+    }
     if (w !== this.w || h !== this.h) {
       this.w = w;
       this.h = h;
       this.aspect = w / h;
       this.renderer.setSize(w, h, false);
     }
+    return true;
+  }
+  renderOnce(snap = true) {
+    if (this.disposed || !this.draw) return;
+    if (!this.size()) return;
+    this.draw(0, snap);
+    this.renderer.render(this.scene, this.camera);
   }
   private frame = (now: number) => {
     this.scheduled = 0;
-    if (!this.draw || this.disposed) return;
-    this.size();
-    const snap = this.motion.matches || this.frozen;
-    const dt = snap || !this.previous ? 0 : Math.min((now - this.previous) / 1000, 0.064);
+    if (!this.draw || this.disposed || this.paused || !this.size()) return;
+    const dt = !this.previous ? 0 : Math.min((now - this.previous) / 1000, 0.064);
     this.previous = now;
-    const moving = this.draw(dt, snap);
+    const moving = this.draw(dt, false);
     this.renderer.render(this.scene, this.camera);
-    if (!snap && (this.continuous || moving)) this.request();
+    if (this.continuous || moving) this.request();
     else this.previous = 0;
   };
   install(draw: (dt: number, snap: boolean) => boolean) {
     this.draw = draw;
+    this.renderOnce(true);
     this.request();
   }
   request = () => {
-    if (
-      this.disposed ||
-      !this.draw ||
-      !this.onScreen ||
-      this.skipped.size ||
-      document.hidden ||
-      this.scheduled
-    )
-      return;
+    if (this.disposed || !this.draw || this.paused || this.scheduled || !this.w || !this.h) return;
     this.scheduled = requestAnimationFrame(this.frame);
+  };
+  private renderIfHidden() {
+    if (!this.paused) return false;
+    this.renderOnce();
+    return true;
+  }
+  invalidate = () => {
+    if (!this.renderIfHidden()) this.request();
   };
   live() {
     this.frozen = false;
-    this.request();
+    this.invalidate();
   }
   seek() {
     if (this.disposed) return;
     this.frozen = true;
-    cancelAnimationFrame(this.scheduled);
-    this.scheduled = 0;
-    this.frame(0);
+    this.stop();
+    this.renderOnce();
   }
   frameObject(width: number, height: number) {
     const y = Math.max(width / this.aspect, height) * 0.5;
@@ -212,6 +240,12 @@ export class PointerOrbit {
   reset(yaw = 0, pitch = 0) {
     this.yaw = this.targetYaw = yaw;
     this.pitch = this.targetPitch = THREE.MathUtils.clamp(pitch, -1.04, 1.04);
+    this.hoverX = this.hoverY = 0;
+  }
+  aim(yaw: number, pitch: number) {
+    const delta = yaw - this.yaw;
+    this.targetYaw = this.yaw + Math.atan2(Math.sin(delta), Math.cos(delta));
+    this.targetPitch = THREE.MathUtils.clamp(pitch, -1.04, 1.04);
     this.hoverX = this.hoverY = 0;
   }
   update(blend: number) {

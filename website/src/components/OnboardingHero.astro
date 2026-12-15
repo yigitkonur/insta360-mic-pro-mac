@@ -1,5 +1,10 @@
 ---
-import { ONBOARDING_STEPS, POWERPACK } from '../data/powerpack';
+import {
+  AUDIO_MODE_SPECS,
+  DSP_PRESET_SPECS,
+  ONBOARDING_STEPS,
+  POWERPACK,
+} from '../data/powerpack';
 import { FASTTALK } from '../data/fasttalk';
 ---
 
@@ -7,7 +12,7 @@ import { FASTTALK } from '../data/fasttalk';
   <canvas id="hero-backdrop-canvas" class="hero-backdrop-canvas" aria-hidden="true"></canvas>
 
   <div class="hero-shell">
-    <!-- Top Browser-Talk-style macOS window chrome row -->
+    <!-- Browser Talk liquid-glass macOS window chrome row -->
     <div class="onboard-chrome">
       <div class="onboard-brand-pill">
         <div class="traffic-lights" aria-hidden="true">
@@ -21,13 +26,16 @@ import { FASTTALK } from '../data/fasttalk';
         </span>
       </div>
 
-      <div class="onboard-stepper" role="tablist" aria-label="Feature steps">
+      <div class="onboard-stepper" role="tablist" aria-label="Interactive 3D feature walkthrough">
         {ONBOARDING_STEPS.map((step, index) => (
           <button
             type="button"
             role="tab"
+            id={`onboard-tab-${step.id}`}
+            aria-controls="onboard-card"
             class:list={['step-pill', { 'is-active': index === 0 }]}
             aria-selected={index === 0 ? 'true' : 'false'}
+            tabindex={index === 0 ? 0 : -1}
             data-step-trigger={step.id}
             data-step-index={index}
           >
@@ -46,13 +54,18 @@ import { FASTTALK } from '../data/fasttalk';
       </div>
     </div>
 
-    <!-- Center Floating Translucent Frosted-Glass Window Card -->
-    <div class="onboard-card" id="onboard-card">
+    <!-- Center Floating Translucent Liquid-Glass Onboarding Card -->
+    <div
+      class="onboard-card"
+      id="onboard-card"
+      role="tabpanel"
+      aria-labelledby="onboard-tab-overview"
+    >
       <div class="onboard-copy">
         <h1 class="onboard-title" id="onboard-title">{ONBOARDING_STEPS[0].title}</h1>
         <p class="onboard-body" id="onboard-body">{ONBOARDING_STEPS[0].body}</p>
 
-        <!-- Dynamic interactive step controls (hidden/shown cleanly per step) -->
+        <!-- Dynamic interactive step controls -->
         <div class="step-controls" data-step-panel="audio" hidden>
           <div class="control-row">
             <div class="seg-group" role="group" aria-label="Wireless audio transport mode">
@@ -109,7 +122,7 @@ import { FASTTALK } from '../data/fasttalk';
               id="eink-custom-input"
               class="eink-text-input"
               maxlength="16"
-              placeholder="Paint custom text onto 3D E-Ink..."
+              placeholder="Type live text onto the 3D E-Ink..."
               aria-label="Custom text for 3D E-Ink display"
             />
             <button type="submit" class="btn btn-primary btn-sm">Paint 3D</button>
@@ -117,34 +130,34 @@ import { FASTTALK } from '../data/fasttalk';
         </div>
 
         <div class="step-controls" data-step-panel="recordings" hidden>
-          <div class="ble-file-list" aria-label="Verified wireless transfer preview">
-            <div class="ble-file-row">
+          <div class="ble-file-list" aria-label="Click a recording to trigger a BLE transfer pulse">
+            <button type="button" class="ble-file-row" data-ble-file="audio_261215_030609_32bit.ogg">
               <span class="ble-file-name">audio_261215_030609_32bit.ogg</span>
               <span class="ble-file-meta"><span>04:12</span><span class="ble-badge">WAV → OGG</span></span>
-            </div>
-            <div class="ble-file-row">
+            </button>
+            <button type="button" class="ble-file-row" data-ble-file="audio_261214_230127_32bit.ogg">
               <span class="ble-file-name">audio_261214_230127_32bit.ogg</span>
               <span class="ble-file-meta"><span>26:42</span><span class="ble-badge">CRC Verified</span></span>
-            </div>
-            <div class="ble-file-row">
+            </button>
+            <button type="button" class="ble-file-row" data-ble-file="audio_261210_170410_32bit.ogg">
               <span class="ble-file-name">audio_261210_170410_32bit.ogg</span>
-              <span class="ble-file-meta"><span>30:00</span><span class="ble-badge">Originals Kept</span></span>
-            </div>
+              <span class="ble-file-meta"><span>30:00</span><span class="ble-badge">Read-Only</span></span>
+            </button>
           </div>
         </div>
 
         <div class="step-controls" data-step-panel="ready" hidden>
           <div class="control-row">
-            <a class="btn btn-primary" href={POWERPACK.dmgUrl}>
-              <span>Download Mic Pro Powerpack ({POWERPACK.dmgSizeLabel})</span>
+            <a class="btn btn-secondary btn-sm" href={POWERPACK.shaUrl} target="_blank" rel="noopener noreferrer">
+              <span>Verify SHA-256</span>
             </a>
-            <a class="btn btn-secondary" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
-              <span>Explore Fast Talk</span>
+            <a class="btn btn-secondary btn-sm" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
+              <span>Explore Fast Talk ↗</span>
             </a>
           </div>
         </div>
 
-        <!-- Browser Talk style clean 3-row specs summary -->
+        <!-- Clean 3-row specs summary -->
         <ul class="onboard-specs" id="onboard-specs">
           {ONBOARDING_STEPS[0].rows.map((row) => (
             <li>
@@ -173,7 +186,7 @@ import { FASTTALK } from '../data/fasttalk';
 
     <!-- Bottom macOS Onboarding Action Bar -->
     <div class="onboard-footer">
-      <div>
+      <div class="onboard-foot-left">
         <button type="button" class="btn btn-glass" id="onboard-prev-btn" hidden>
           <span>← Back</span>
         </button>
@@ -182,6 +195,12 @@ import { FASTTALK } from '../data/fasttalk';
             <strong>100% Free &amp; Open Source</strong> · Sponsored by <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast Talk</a>
           </span>
         </div>
+        <a class="onboard-scroll-cue" href="#how">
+          <span>See how it works</span>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 3v10m0 0-3.5-3.5M8 13l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </a>
       </div>
 
       <div class="onboard-foot-actions">
@@ -207,7 +226,15 @@ import { FASTTALK } from '../data/fasttalk';
   </div>
 </section>
 
-<script id="onboarding-steps-json" type="application/json" set:html={JSON.stringify(ONBOARDING_STEPS)}></script>
+<script
+  id="onboarding-data-json"
+  type="application/json"
+  set:html={JSON.stringify({
+    steps: ONBOARDING_STEPS,
+    audioSpecs: AUDIO_MODE_SPECS,
+    dspSpecs: DSP_PRESET_SPECS,
+  })}
+></script>
 
 <script>
   import { mountLiquidGlassBackdrop } from '../three/LiquidGlassBackdrop';
@@ -219,20 +246,28 @@ import { FASTTALK } from '../data/fasttalk';
     OnboardingStepId,
   } from '../three/types';
 
+  interface SpecRow {
+    label: string;
+    value: string;
+    accent?: string;
+  }
   interface StepSpec {
     id: OnboardingStepId;
     pill: string;
     title: string;
     body: string;
     toast: string;
-    rows: Array<{ label: string; value: string; accent?: string }>;
+    rows: SpecRow[];
   }
 
-  const rawJson = document.getElementById('onboarding-steps-json')?.textContent ?? '[]';
-  const steps: StepSpec[] = JSON.parse(rawJson);
+  const parsed = JSON.parse(document.getElementById('onboarding-data-json')?.textContent ?? '{}');
+  const steps: StepSpec[] = parsed.steps ?? [];
+  const audioSpecs: Record<AudioCompareMode, SpecRow[]> = parsed.audioSpecs ?? {};
+  const dspSpecs: Record<DspPresetId, SpecRow[]> = parsed.dspSpecs ?? {};
 
   const backdropCanvas = document.getElementById('hero-backdrop-canvas') as HTMLCanvasElement | null;
   const stageCanvas = document.getElementById('onboarding-3d-canvas') as HTMLCanvasElement | null;
+  const cardEl = document.getElementById('onboard-card');
   const titleEl = document.getElementById('onboard-title');
   const bodyEl = document.getElementById('onboard-body');
   const specsEl = document.getElementById('onboard-specs');
@@ -241,6 +276,7 @@ import { FASTTALK } from '../data/fasttalk';
   const nextBtn = document.getElementById('onboard-next-btn') as HTMLButtonElement | null;
   const footNoteEl = document.getElementById('onboard-foot-note');
   const orbitHintEl = document.getElementById('orbit-hint');
+  const stepTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]'));
 
   const backdropHandle = backdropCanvas ? mountLiquidGlassBackdrop(backdropCanvas) : null;
   const stageHandle = stageCanvas
@@ -258,34 +294,39 @@ import { FASTTALK } from '../data/fasttalk';
     if (toastTextEl) toastTextEl.textContent = message;
   }
 
-  function renderStep(index: number) {
+  function renderSpecRows(rows: SpecRow[]) {
+    if (!specsEl) return;
+    specsEl.innerHTML = '';
+    for (const row of rows) {
+      const li = document.createElement('li');
+      const keySpan = document.createElement('span');
+      keySpan.className = 'spec-key';
+      keySpan.textContent = row.label;
+      const valSpan = document.createElement('span');
+      valSpan.className = row.accent ? `spec-val is-${row.accent}` : 'spec-val';
+      valSpan.textContent = row.value;
+      li.append(keySpan, valSpan);
+      specsEl.appendChild(li);
+    }
+  }
+
+  function renderStep(index: number, focusTab = false) {
     currentIndex = (index + steps.length) % steps.length;
     const step = steps[currentIndex];
     if (!step) return;
 
     if (titleEl) titleEl.textContent = step.title;
     if (bodyEl) bodyEl.textContent = step.body;
+    if (cardEl) cardEl.setAttribute('aria-labelledby', `onboard-tab-${step.id}`);
     setToast(step.toast);
+    renderSpecRows(step.rows);
 
-    if (specsEl) {
-      specsEl.innerHTML = '';
-      for (const row of step.rows) {
-        const li = document.createElement('li');
-        const keySpan = document.createElement('span');
-        keySpan.className = 'spec-key';
-        keySpan.textContent = row.label;
-        const valSpan = document.createElement('span');
-        valSpan.className = row.accent ? `spec-val is-${row.accent}` : 'spec-val';
-        valSpan.textContent = row.value;
-        li.append(keySpan, valSpan);
-        specsEl.appendChild(li);
-      }
-    }
-
-    document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]').forEach((btn, idx) => {
+    stepTabs.forEach((btn, idx) => {
       const active = idx === currentIndex;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.tabIndex = active ? 0 : -1;
+      if (active && focusTab) btn.focus();
     });
 
     document.querySelectorAll<HTMLElement>('[data-step-panel]').forEach((panel) => {
@@ -299,17 +340,31 @@ import { FASTTALK } from '../data/fasttalk';
     stageHandle?.setStep(step.id);
   }
 
-  document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]').forEach((btn) => {
+  stepTabs.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.stepIndex ?? '0');
-      renderStep(idx);
+      renderStep(Number(btn.dataset.stepIndex ?? '0'));
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        renderStep(currentIndex + 1, true);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        renderStep(currentIndex - 1, true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        renderStep(0, true);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        renderStep(steps.length - 1, true);
+      }
     });
   });
 
   prevBtn?.addEventListener('click', () => renderStep(currentIndex - 1));
   nextBtn?.addEventListener('click', () => renderStep(currentIndex + 1));
 
-  // Audio mode toggle
+  // Audio mode toggle (updates 3D wave + spec rows)
   document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.audioMode as AudioCompareMode;
@@ -317,6 +372,7 @@ import { FASTTALK } from '../data/fasttalk';
         b.classList.toggle('is-active', b === btn);
       });
       stageHandle?.setAudioMode(mode);
+      if (audioSpecs[mode]) renderSpecRows(audioSpecs[mode]);
       setToast(
         mode === 'lc3-48k'
           ? '48 kHz / 96 kbps LC3 HD stream active'
@@ -325,7 +381,7 @@ import { FASTTALK } from '../data/fasttalk';
     });
   });
 
-  // DSP preset buttons
+  // DSP preset buttons (updates 3D dock pegs + spec rows)
   document.querySelectorAll<HTMLButtonElement>('[data-dsp-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.dspPreset as DspPresetId;
@@ -333,6 +389,7 @@ import { FASTTALK } from '../data/fasttalk';
         b.classList.toggle('is-active', b === btn);
       });
       stageHandle?.setDspPreset(preset);
+      if (dspSpecs[preset]) renderSpecRows(dspSpecs[preset]);
       const labels: Record<DspPresetId, string> = {
         studio: 'Studio preset: NR Off · Bright · Low-Cut On',
         noisy: 'Noisy Room preset: Strong NR · Pure Vocals · Dynamic',
@@ -359,24 +416,52 @@ import { FASTTALK } from '../data/fasttalk';
     });
   });
 
-  // E-Ink custom text painter
+  // Live typing + submit on E-Ink text painter
   const customForm = document.getElementById('eink-custom-form') as HTMLFormElement | null;
   const customInput = document.getElementById('eink-custom-input') as HTMLInputElement | null;
-  customForm?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const label = customInput?.value.trim() || 'ON AIR';
+  let paintTimer = 0;
+
+  function paintCustomLabel(raw: string) {
+    const label = raw.trim() || 'ON AIR';
     document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.einkPreset === 'on-air');
     });
     stageHandle?.setEInkPreset('on-air', label);
     setToast(`Painted “${label}” onto 3D Spectra E-Ink`);
+  }
+
+  customInput?.addEventListener('input', () => {
+    window.clearTimeout(paintTimer);
+    paintTimer = window.setTimeout(() => {
+      if (customInput.value.trim()) paintCustomLabel(customInput.value);
+    }, 180);
   });
 
-  // Expose deterministic handle for automated verification & keyboard nav
-  window.addEventListener('keydown', (e) => {
-    if (document.activeElement?.tagName === 'INPUT') return;
-    if (e.key === 'ArrowRight' && window.scrollY < 400) renderStep(currentIndex + 1);
-    if (e.key === 'ArrowLeft' && window.scrollY < 400 && currentIndex > 0) renderStep(currentIndex - 1);
+  customForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    paintCustomLabel(customInput?.value ?? 'ON AIR');
+  });
+
+  // Interactive BLE file transfer rows
+  document.querySelectorAll<HTMLButtonElement>('[data-ble-file]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const file = row.dataset.bleFile ?? 'recording.ogg';
+      document.querySelectorAll<HTMLButtonElement>('[data-ble-file]').forEach((r) => {
+        r.classList.toggle('is-pulsing', r === row);
+      });
+      (stageHandle as unknown as { triggerFilePulse?: () => void })?.triggerFilePulse?.();
+      setToast(`Streaming ${file} · CRC16 + CRC32 verified`);
+    });
+  });
+
+  // Deep-link triggers from lower sections (e.g. Feature Carousel pills)
+  document.querySelectorAll<HTMLAnchorElement>('[data-jump-hero-step]').forEach((link) => {
+    link.addEventListener('click', () => {
+      const id = link.dataset.jumpHeroStep as OnboardingStepId | undefined;
+      if (!id) return;
+      const idx = steps.findIndex((s) => s.id === id);
+      if (idx >= 0) renderStep(idx);
+    });
   });
 
   (window as unknown as Record<string, unknown>).__micproHero = {

@@ -52,6 +52,18 @@ function startStaticServer(dir) {
   });
 }
 
+async function scrollAndSnap(page, selector, filename, waitMs = 600) {
+  await page.locator(selector).first().scrollIntoViewIfNeeded();
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+  }, selector);
+  await page.waitForTimeout(waitMs);
+  await page.screenshot({ path: path.join(outDir, filename) });
+}
+
 async function main() {
   await fs.mkdir(outDir, { recursive: true });
   const { server, port } = await startStaticServer(distDir);
@@ -87,58 +99,34 @@ async function main() {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(900);
 
-    // Check horizontal overflow
     const overflowDesktop = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
 
-    // Step 1: Overview
-    await page.screenshot({ path: path.join(outDir, 'desktop-hero-overview.png') });
+    // Hero
+    await page.screenshot({ path: path.join(outDir, 'v2-desktop-hero.png') });
 
-    // Step 2: 48 kHz HD
-    await page.click('[data-step-trigger="audio"]');
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(outDir, 'desktop-hero-audio.png') });
+    // All sections in order
+    await scrollAndSnap(page, '#how', 'v2-desktop-how.png', 700);
+    await scrollAndSnap(page, '#features', 'v2-desktop-features.png', 700);
+    await scrollAndSnap(page, '#anatomy', 'v2-desktop-anatomy.png', 850);
+    await scrollAndSnap(page, '#protocol', 'v2-desktop-protocol.png', 700);
+    await scrollAndSnap(page, '#ecosystem', 'v2-desktop-ecosystem.png', 600);
+    await scrollAndSnap(page, '#compare', 'v2-desktop-compare.png', 600);
+    await scrollAndSnap(page, '#app-showcase', 'v2-desktop-app.png', 600);
+    await scrollAndSnap(page, '#fasttalk', 'v2-desktop-fasttalk.png', 900);
+    await scrollAndSnap(page, '#privacy', 'v2-desktop-privacy.png', 900);
+    await scrollAndSnap(page, '#cli', 'v2-desktop-cli.png', 600);
+    await scrollAndSnap(page, '#faq', 'v2-desktop-faq.png', 500);
+    await scrollAndSnap(page, '.closing-band', 'v2-desktop-closing.png', 600);
+    await scrollAndSnap(page, '.site-footer', 'v2-desktop-footer.png', 700);
 
-    // Step 3: 18 Controls (Podcast preset + brushed dock)
-    await page.click('[data-step-trigger="controls"]');
-    await page.waitForTimeout(550);
-    await page.click('[data-dsp-preset="podcast"]');
-    await page.waitForTimeout(550);
-    await page.screenshot({ path: path.join(outDir, 'desktop-hero-controls.png') });
-
-    // Step 4: E-Ink Studio live painter
-    await page.click('[data-step-trigger="eink"]');
-    await page.waitForTimeout(600);
-    await page.click('[data-eink-preset="retro-mic"]');
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(outDir, 'desktop-hero-eink.png') });
-
-    // Step 6: Ready crystal sphere
-    await page.click('[data-step-trigger="ready"]');
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: path.join(outDir, 'desktop-hero-ready.png') });
-
-    // Scroll sections
-    await page.locator('#anatomy').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: path.join(outDir, 'desktop-anatomy.png') });
-
-    await page.locator('#compare').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(outDir, 'desktop-compare.png') });
-
-    await page.locator('#fasttalk').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(outDir, 'desktop-fasttalk.png') });
-
-    await page.locator('#faq').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(outDir, 'desktop-faq.png') });
-
-    await page.locator('.site-footer').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(outDir, 'desktop-footer.png') });
+    // Check every image loaded cleanly after scrolling entire page
+    const brokenImages = await page.evaluate(() => {
+      return Array.from(document.querySelectorAll('img'))
+        .filter((img) => !img.complete || img.naturalWidth === 0)
+        .map((img) => img.getAttribute('src'));
+    });
 
     await context.close();
 
@@ -155,18 +143,19 @@ async function main() {
     const overflowMobile = await mPage.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
-    await mPage.screenshot({ path: path.join(outDir, 'mobile-hero.png') });
-    await mPage.locator('#fasttalk').scrollIntoViewIfNeeded();
-    await mPage.waitForTimeout(500);
-    await mPage.screenshot({ path: path.join(outDir, 'mobile-fasttalk.png') });
+    await mPage.screenshot({ path: path.join(outDir, 'v2-mobile-hero.png') });
+    await scrollAndSnap(mPage, '#how', 'v2-mobile-how.png', 600);
+    await scrollAndSnap(mPage, '#fasttalk', 'v2-mobile-fasttalk.png', 800);
+    await scrollAndSnap(mPage, '#privacy', 'v2-mobile-privacy.png', 800);
     await mobileCtx.close();
 
     console.log(
       JSON.stringify(
         {
-          ok: errors.length === 0 && overflowDesktop <= 0 && overflowMobile <= 0,
+          ok: errors.length === 0 && overflowDesktop <= 0 && overflowMobile <= 0 && brokenImages.length === 0,
           overflowDesktop,
           overflowMobile,
+          brokenImages,
           errors,
           outDir,
         },
@@ -174,7 +163,9 @@ async function main() {
         2,
       ),
     );
-    if (errors.length > 0) process.exitCode = 1;
+    if (errors.length > 0 || brokenImages.length > 0 || overflowDesktop > 0 || overflowMobile > 0) {
+      process.exitCode = 1;
+    }
   } finally {
     await browser.close();
     server.close();

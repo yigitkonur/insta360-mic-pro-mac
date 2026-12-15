@@ -122,7 +122,7 @@ function badge(c: Pen, fast: boolean, label?: string) {
     type(c, label || 'ON AIR', 122, 42, paper, 173);
     type(c, '●   STUDIO', 61, 13, paper);
   }
-  type(c, '48 kHz', 177, 17, fast ? gold : paper);
+  type(c, '48 kHz', 169, fast ? 13 : 15, fast ? gold : paper);
 }
 
 function makeCanvas() {

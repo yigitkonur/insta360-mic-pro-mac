@@ -1,0 +1,25 @@
+---
+import { FAQ_ITEMS } from '../data/powerpack';
+---
+
+<section class="faq" id="faq" aria-labelledby="faq-title">
+  <div class="faq-inner">
+    <h2 id="faq-title" class="faq-title">
+      Questions you’re probably&nbsp;asking.
+    </h2>
+
+    <div class="faq-list">
+      {FAQ_ITEMS.map((item, idx) => (
+        <details class="faq-item" open={idx === 0}>
+          <summary>
+            <span>{item.q}</span>
+            <svg class="faq-plus" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </summary>
+          <p class="faq-answer">{item.a}</p>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>

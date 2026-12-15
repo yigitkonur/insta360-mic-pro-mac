@@ -1,0 +1,167 @@
+---
+import { HOW_FACTS } from '../data/powerpack';
+---
+
+<section class="how" id="how" aria-labelledby="how-title">
+  <div class="how-inner">
+    <div class="how-head">
+      <h2 id="how-title" class="how-title">
+        Three steps to studio wireless audio on&nbsp;Mac.
+      </h2>
+      <p class="how-lede">
+        Pair your Insta360 Mic Pro once in macOS Bluetooth Settings, flip on the native 48&nbsp;kHz Virtual Mic,
+        and talk cleanly in Zoom, OBS, or Fast&nbsp;Talk.
+      </p>
+    </div>
+
+    <ol class="how-steps" role="list">
+      <!-- Step 1: Pair Once -->
+      <li class="how-step">
+        <div class="how-visual is-pair">
+          <img
+            class="how-3d-art"
+            src="/media/3d/step-pair.webp"
+            alt="3D Insta360 Mic Pro transmitter pairing over Bluetooth 5.4"
+            width="900"
+            height="720"
+            loading="lazy"
+            decoding="async"
+          />
+          <div class="ui-panel hp hp-wake" aria-hidden="true">
+            <div class="hp-head">
+              <strong>Mic Pro TX B3P67G</strong>
+              <span class="ui-pill"><i></i>Connected</span>
+            </div>
+            <ol class="hp-wake-steps">
+              <li class="is-done">Paired in macOS Bluetooth</li>
+              <li class="is-done">Power button tapped once</li>
+              <li class="is-now">RFCOMM Port 10 + 12 warm</li>
+            </ol>
+            <p class="hp-note">Auto-detects your mic every time you clip it on. 94% battery.</p>
+          </div>
+        </div>
+        <p class="how-caption">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M6.5 5.5 13.5 12.5 10 16V4l3.5 3.5-7 7" />
+          </svg>
+          <span>
+            <strong>Pair once over Bluetooth.</strong> Drag Mic Pro Powerpack.app into Applications and press the transmitter’s power key once when asked. No USB-C receiver&nbsp;needed.
+          </span>
+        </p>
+      </li>
+
+      <!-- Step 2: Enable 48 kHz Virtual Mic -->
+      <li class="how-step">
+        <div class="how-visual is-audio">
+          <img
+            class="how-3d-art"
+            src="/media/3d/step-48k.webp"
+            alt="3D 48 kHz LC3 acoustic prism feeding macOS Core Audio Tap"
+            width="900"
+            height="720"
+            loading="lazy"
+            decoding="async"
+          />
+          <div class="ui-panel hp hp-connect" aria-hidden="true">
+            <div class="hp-head">
+              <strong>Virtual Microphone</strong>
+              <span class="ui-btn is-primary">48 kHz Active</span>
+            </div>
+            <div class="ui-row">
+              <b class="ui-avatar is-ft">F</b>
+              <span class="ui-main"><strong>Fast Talk</strong><span>Wireless Mac dictation</span></span>
+              <span class="ui-status is-work"><i></i>48 kHz</span>
+            </div>
+            <div class="ui-row">
+              <b class="ui-avatar is-zoom">Z</b>
+              <span class="ui-main"><strong>Zoom &amp; Meet</strong><span>Zero HFP fallback</span></span>
+            </div>
+            <div class="ui-row">
+              <b class="ui-avatar is-obs">O</b>
+              <span class="ui-main"><strong>OBS Studio</strong><span>Native Core Audio Tap</span></span>
+            </div>
+          </div>
+        </div>
+        <p class="how-caption">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 10h2.5l2-5.5 3 11 2-5.5H17" />
+          </svg>
+          <span>
+            <strong>Turn on 48&nbsp;kHz Virtual Mic.</strong> Powerpack decodes RFCOMM Port 12 with bundled liblc3 and registers a native macOS Core Audio Tap — zero BlackHole&nbsp;drivers.
+          </span>
+        </p>
+      </li>
+
+      <!-- Step 3: Tune DSP & Paint E-Ink -->
+      <li class="how-step">
+        <div class="how-visual is-studio">
+          <img
+            class="how-3d-art"
+            src="/media/3d/step-studio.webp"
+            alt="3D Mic Pro transmitter with Spectra E6 display and brushed aluminum DSP pegs"
+            width="900"
+            height="720"
+            loading="lazy"
+            decoding="async"
+          />
+          <div class="ui-panel hp hp-task" aria-hidden="true">
+            <p class="ui-label">Live Menu Bar Studio</p>
+            <p class="hp-field">Studio Profile · +2 dB · Low-Cut On · Spectra E6 Synced</p>
+            <div class="ui-chips">
+              <span>18 Live DSP</span>
+              <span>6-Color E-Ink</span>
+              <span>BLE Files</span>
+            </div>
+            <div class="hp-foot">
+              <span>Hardware backup saved automatically</span>
+              <span class="ui-btn is-primary">Sync TX</span>
+            </div>
+          </div>
+        </div>
+        <p class="how-caption">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M4 6h12M4 10h12M4 14h12" />
+            <circle cx="8" cy="6" r="1.5" />
+            <circle cx="13" cy="10" r="1.5" />
+            <circle cx="7" cy="14" r="1.5" />
+          </svg>
+          <span>
+            <strong>Control every detail live.</strong> Switch voice profiles, trigger LED locate strobes, pull Bluetooth recordings, and paint 6-color E-Ink art straight from your&nbsp;Mac.
+          </span>
+        </p>
+      </li>
+    </ol>
+
+    <ul class="how-facts" role="list">
+      {HOW_FACTS.map((fact) => (
+        <li>
+          {fact.icon === 'dongle' && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6" y="7" width="12" height="10" rx="3" />
+              <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 20 20 4" />
+            </svg>
+          )}
+          {fact.icon === 'driver' && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12h3l2.5-6 3 12 2.5-6H20" />
+            </svg>
+          )}
+          {fact.icon === 'shield' && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          )}
+          {fact.icon === 'open' && (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="m8.5 12.2 2.4 2.4 4.8-5.1" />
+            </svg>
+          )}
+          <h3>{fact.title}</h3>
+          <p>{fact.body}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>

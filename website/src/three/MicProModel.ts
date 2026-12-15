@@ -79,15 +79,16 @@ export class MicProModel extends THREE.Group {
   readonly magnetGroup = new THREE.Group();
   readonly screen: EInkScreenTexture;
   private readonly housing = new THREE.MeshPhysicalMaterial({
-    color: '#2A2D36',
-    metalness: 0.82,
-    roughness: 0.24,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.23,
+    color: '#30343d',
+    metalness: 0.86,
+    roughness: 0.29,
+    clearcoat: 0.34,
+    clearcoatRoughness: 0.19,
   });
+  private readonly cutEdge = metal('#747e8d', 0.93, 0.19);
   private readonly black = metal('#15171d', 0.28, 0.4);
   private readonly steel = metal('#717781', 0.94, 0.22);
-  private readonly gold = metal('#d7a552', 0.86, 0.22);
+  private readonly gold = metal('#e8a749', 0.93, 0.19);
   private readonly led = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.12 });
   private ledIntensity = 0.55;
   private readonly spectra = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -142,14 +143,23 @@ export class MicProModel extends THREE.Group {
       color: '#f4f0e9',
       roughness: 0.62,
       metalness: 0.02,
-      clearcoat: 0.15,
-      clearcoatRoughness: 0.54,
+      clearcoat: 0.23,
+      clearcoatRoughness: 0.25,
       envMapIntensity: 0.27,
       bumpMap: this.grain,
       bumpScale: 0.0011,
     });
     part(face, new THREE.CircleGeometry(1.55, 144), paper, 0, 0, 0.589);
-    ring(face, 1.57, 0.025, 0.581, this.housing);
+    // Only the rolled edge of the cover glass catches a bright strip. The flat
+    // face retains its diffuse printed pigments at normal viewing angles.
+    part(
+      face,
+      turned([[1.6, 0.563], [1.588, 0.579], [1.568, 0.587], [1.55, 0.588]]),
+      new THREE.MeshPhysicalMaterial({
+        color: '#48525f', roughness: 0.09, metalness: 0.15,
+        ior: 1.52, clearcoat: 1, clearcoatRoughness: 0.055,
+      }),
+    );
     ring(face, 1.643, 0.015, 0.563, this.steel);
 
     const chin = new THREE.Shape();
@@ -211,16 +221,24 @@ export class MicProModel extends THREE.Group {
     // Remove the lower shell faces at the actual connector opening.
     const pos = wall.getAttribute('position'),
       index = wall.index!,
-      keep: number[] = [];
+      body: number[] = [],
+      chamfer: number[] = [];
     for (let i = 0; i < index.count; i += 3) {
       const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
       const x = ids.reduce((s, j) => s + pos.getX(j), 0) / 3;
       const y = ids.reduce((s, j) => s + pos.getY(j), 0) / 3;
       const z = ids.reduce((s, j) => s + pos.getZ(j), 0) / 3;
-      if (!(y < -1.84 && Math.abs(x) < 0.38 && Math.abs(z) < 0.14)) keep.push(...ids);
+      if (y < -1.84 && Math.abs(x) < 0.38 && Math.abs(z) < 0.14) continue;
+      // The short, lathe-cut lips reflect the light strips more sharply than
+      // the anodized sidewall. Both surfaces share the same watertight mesh.
+      const radius = Math.hypot(x, y);
+      const cut = (z > 0.495 && z < 0.555 && radius > 1.8) || (z < -0.322 && radius > 1.78);
+      (cut ? chamfer : body).push(...ids);
     }
-    wall.setIndex(keep);
-    part(g, wall, this.housing);
+    wall.setIndex(body.concat(chamfer));
+    wall.addGroup(0, body.length, 0);
+    wall.addGroup(body.length, chamfer.length, 1);
+    g.add(new THREE.Mesh(wall, [this.housing, this.cutEdge]));
     ring(g, 1.873, 0.011, 0.431, this.steel);
     ring(g, 1.866, 0.012, -0.3, this.black);
     ring(g, 1.77, 0.032, 0.557, this.black);
@@ -237,13 +255,14 @@ export class MicProModel extends THREE.Group {
     this.layerMark('bezel-array', g, 1.884, 0.407);
 
     const pore = new THREE.CircleGeometry(0.013, 10);
-    const pores = new THREE.InstancedMesh(pore, this.black, 3 * 30);
+    const pores = new THREE.InstancedMesh(pore, metal('#0b1018', 0.08, 0.8), 3 * 30);
+    const grille = metal('#606978', 0.77, 0.38);
     let n = 0;
     const point = new THREE.Object3D();
     for (const angle of [Math.PI - 0.72, Math.PI, Math.PI + 0.72]) {
       const s = rimStation(this.micGrilleGroup, angle, 1.884, 0.1);
-      part(s, rounded(0.56, 0.165, 0.052, 0.026), this.steel);
-      part(s, rounded(0.516, 0.125, 0.044, 0.022), metal('#4b5059', 0.5, 0.58), 0, 0, 0.016);
+      part(s, rounded(0.56, 0.165, 0.052, 0.026), this.cutEdge);
+      part(s, rounded(0.516, 0.125, 0.044, 0.022), grille, 0, 0, 0.016);
       s.updateMatrix();
       for (let row = 0; row < 3; row++)
         for (let col = 0; col < 10; col++) {
@@ -348,9 +367,11 @@ export class MicProModel extends THREE.Group {
     }
     for (const x of [-0.3, 0, 0.3]) {
       part(g, disc(0.111, 0.033, 40), this.black, x, -1.17, -0.438);
-      part(g, disc(0.078, 0.039, 40), this.gold, x, -1.17, -0.453);
+      const crown = turned([[0, -0.486], [0.046, -0.484], [0.072, -0.477],
+        [0.08, -0.465], [0.08, -0.441], [0, -0.441]], 48);
+      part(g, crown, this.gold, x, -1.17);
     }
-    const name = lettering('Insta360', 1.02, 0.21, '#bcbdc0');
+    const name = lettering('Insta360', 1.08, 0.23, '#e4e6e9');
     name.rotation.y = Math.PI;
     name.position.set(0, 1.18, -0.435);
     g.add(name);
@@ -371,7 +392,11 @@ export class MicProModel extends THREE.Group {
     );
     ring(puck, 0.722, 0.012, -0.587, this.steel);
     ring(puck, 0.622, 0.008, -0.607, this.black);
-    const label = lettering('MIC PRO', 0.81, 0.165, '#b9bfc8');
+    for (const radius of [0.645, 0.666, 0.687]) {
+      const groove = ring(puck, radius, 0.003, -0.607 + (radius - 0.645) * 0.1, this.cutEdge);
+      groove.scale.z = 0.55;
+    }
+    const label = lettering('MIC PRO', 0.88, 0.19, '#d9dfe6');
     label.rotation.y = Math.PI;
     label.position.z = -0.6102;
     puck.add(label);

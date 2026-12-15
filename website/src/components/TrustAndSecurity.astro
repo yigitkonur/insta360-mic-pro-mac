@@ -1,0 +1,78 @@
+---
+import { POWERPACK, TRUST_CARDS } from '../data/powerpack';
+---
+
+<section class="secure" id="privacy" aria-labelledby="secure-title">
+  <div class="secure-panel">
+    <div class="secure-art" id="secure-art">
+      <canvas
+        id="security-cubes-canvas"
+        class="secure-canvas"
+        aria-label="Interactive 3D frosted glass and aluminum security cubes"
+      ></canvas>
+    </div>
+
+    <div class="secure-copy">
+      <h2 id="secure-title" class="secure-title">
+        Your audio and hardware stay&nbsp;yours.
+      </h2>
+
+      <ul class="secure-cards" role="list">
+        {TRUST_CARDS.map((card) => (
+          <li>
+            <button
+              type="button"
+              class:list={['secure-card-btn', { 'is-active': card.focus === 0 }]}
+              data-trust-focus={card.focus}
+            >
+              <span class="secure-icon">
+                <img
+                  src={card.icon}
+                  alt=""
+                  width="96"
+                  height="96"
+                  decoding="async"
+                  loading="lazy"
+                />
+              </span>
+              <span class="secure-card-title">{card.title}</span>
+              <span class="secure-card-text">{card.body}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <div class="ink-actions">
+        <a class="ink-btn" href={`${POWERPACK.repoUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">
+          Read privacy policy
+        </a>
+        <a class="ink-btn" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
+          Audit full source
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { mountSecurityCubes } from '../three/SecurityCubesController';
+
+  const canvas = document.getElementById('security-cubes-canvas') as HTMLCanvasElement | null;
+  const btns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-trust-focus]'));
+  const cubes = canvas ? mountSecurityCubes(canvas) : null;
+
+  function activate(focus: 0 | 1 | 2) {
+    btns.forEach((b) => {
+      b.classList.toggle('is-active', Number(b.dataset.trustFocus) === focus);
+    });
+    cubes?.setFocus(focus);
+  }
+
+  btns.forEach((btn) => {
+    const focus = Number(btn.dataset.trustFocus ?? '0') as 0 | 1 | 2;
+    btn.addEventListener('click', () => activate(focus));
+    btn.addEventListener('pointerenter', () => activate(focus));
+  });
+
+  (window as unknown as Record<string, unknown>).__micproSecurity = cubes;
+</script>

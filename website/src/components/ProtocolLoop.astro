@@ -1,0 +1,134 @@
+---
+import { LOOP_STEPS } from '../data/powerpack';
+---
+
+<section class="loop is-live" id="protocol" aria-labelledby="loop-title" data-loop>
+  <div class="loop-inner">
+    <div class="loop-copy">
+      <h2 id="loop-title" class="loop-title">
+        Three Bluetooth channels. One silent&nbsp;loop.
+      </h2>
+
+      <ol class="loop-points">
+        <li><span>01</span>RFCOMM Port 10 stays warm for instant 18-setting DSP edits and backup-first E-Ink&nbsp;uploads.</li>
+        <li><span>02</span>RFCOMM Port 12 streams 48&nbsp;kHz / 96&nbsp;kbps LC3 straight into a native macOS Core Audio&nbsp;Tap.</li>
+        <li><span>03</span>BLE GATT handles FW 2.2.0.4+ wireless WAV→OGG recording exports without touching a&nbsp;cable.</li>
+      </ol>
+
+      <div class="loop-detail" id="loop-detail" aria-live="polite">
+        {LOOP_STEPS.map((step, idx) => (
+          <div class:list={['loop-step', { 'is-on': idx === 0 }]} data-loop-panel={idx}>
+            <span class="loop-badge">{step.badge}</span>
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+
+    <div class="loop-figure">
+      <svg class="loop-ring" viewBox="0 0 480 480" aria-hidden="true">
+        <circle class="loop-track" cx="240" cy="240" r="196" />
+        <circle
+          class="loop-progress"
+          cx="240"
+          cy="240"
+          r="196"
+          id="loop-progress"
+        />
+      </svg>
+
+      <!-- Centered tactile depicted macOS Menu Bar Medallion -->
+      <div class="loop-center" aria-hidden="true">
+        <img
+          src="/media/app-icon.png"
+          alt=""
+          width="54"
+          height="54"
+          class="loop-center-icon"
+          loading="lazy"
+          decoding="async"
+        />
+        <span class="loop-center-tag tabular" id="loop-center-tag">48 kHz LC3</span>
+      </div>
+
+      <div class="loop-nodes" role="group" aria-label="Mic Pro Bluetooth protocol stages">
+        {LOOP_STEPS.map((step, idx) => (
+          <span class:list={['loop-pin', step.pinClass]}>
+            <button
+              type="button"
+              class="loop-node"
+              aria-pressed={idx === 0 ? 'true' : 'false'}
+              data-loop-index={idx}
+            >
+              <i></i>
+              <span>{step.label}</span>
+            </button>
+          </span>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const loopEl = document.querySelector<HTMLElement>('[data-loop]');
+  const nodes = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-loop-index]'));
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-loop-panel]'));
+  const progress = document.getElementById('loop-progress') as SVGCircleElement | null;
+  const centerTag = document.getElementById('loop-center-tag');
+  const detailBox = document.getElementById('loop-detail');
+  const tags = ['BT 5.4', 'Port 10', '48 kHz LC3', 'Audio Tap', 'Spectra E6', 'BLE GATT'];
+
+  const radius = 196;
+  const circumference = 2 * Math.PI * radius;
+  let activeIndex = 0;
+  let timer = 0;
+  let paused = false;
+
+  if (progress) {
+    progress.style.strokeDasharray = `${circumference}`;
+    progress.style.strokeDashoffset = `${circumference * (5 / 6)}`;
+    progress.style.transform = 'rotate(-90deg)';
+  }
+
+  function setLoopStep(idx: number) {
+    activeIndex = (idx + nodes.length) % nodes.length;
+    nodes.forEach((btn, i) => {
+      btn.setAttribute('aria-pressed', i === activeIndex ? 'true' : 'false');
+    });
+    panels.forEach((panel, i) => {
+      panel.classList.toggle('is-on', i === activeIndex);
+    });
+    if (progress) {
+      const frac = (activeIndex + 1) / nodes.length;
+      progress.style.strokeDashoffset = `${circumference * (1 - frac)}`;
+    }
+    if (centerTag) centerTag.textContent = tags[activeIndex] ?? '48 kHz LC3';
+    if (detailBox) {
+      detailBox.classList.remove('is-changing');
+      void detailBox.offsetWidth;
+      detailBox.classList.add('is-changing');
+    }
+  }
+
+  nodes.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      paused = true;
+      window.clearInterval(timer);
+      setLoopStep(Number(btn.dataset.loopIndex ?? '0'));
+    });
+  });
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (loopEl && !reduced) {
+    new IntersectionObserver(([entry]) => {
+      window.clearInterval(timer);
+      if (entry.isIntersecting && !paused) {
+        timer = window.setInterval(() => {
+          if (!document.hidden) setLoopStep(activeIndex + 1);
+        }, 4400);
+      }
+    }).observe(loopEl);
+  }
+</script>

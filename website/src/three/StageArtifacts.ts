@@ -249,6 +249,8 @@ export class LC3WaveBeam extends THREE.Group {
 
 export class BluetoothPacketRings extends THREE.Group {
   private readonly packets: THREE.Group[] = [];
+  private readonly shells: THREE.MeshPhysicalMaterial[] = [];
+  private readonly surges: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial>[] = [];
   private orbit(u: number, lane: number) {
     return new THREE.Vector3(
       1.62 * Math.cos(u),
@@ -268,11 +270,24 @@ export class BluetoothPacketRings extends THREE.Group {
         opacity: 0.72,
         depthWrite: false,
       });
-      part(
+      const track = new THREE.CatmullRomCurve3(points, true);
+      part(this, new THREE.TubeGeometry(track, 120, 0.011, 6, true), material);
+      // Two laps let a moving highlight cross the seam in one draw range.
+      const doubleLap = new THREE.CurvePath<THREE.Vector3>();
+      doubleLap.add(track);
+      doubleLap.add(track);
+      const surge = part(
         this,
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 120, 0.011, 6, true),
-        material,
+        new THREE.TubeGeometry(doubleLap, 240, 0.032, 6, false),
+        new THREE.MeshBasicMaterial({
+          color: lane ? '#568aff' : '#42f6af',
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        }),
       );
+      surge.visible = false;
+      this.surges.push(surge);
     }
     for (let i = 0; i < 4; i++) {
       const packet = new THREE.Group();
@@ -282,6 +297,8 @@ export class BluetoothPacketRings extends THREE.Group {
         clearcoat: 1,
         metalness: 0.3,
         iridescence: 0.52,
+        emissive: i % 2 ? '#246bff' : '#11d68a',
+        emissiveIntensity: 0,
       });
       part(packet, rounded(0.51, 0.25, 0.13, 0.06), mat);
       const id = lettering(i % 2 ? 'WAV' : 'OGG', 0.35, 0.135, '#1c3850', 700);
@@ -289,13 +306,27 @@ export class BluetoothPacketRings extends THREE.Group {
       packet.add(id);
       this.add(packet);
       this.packets.push(packet);
+      this.shells.push(mat);
     }
   }
-  pose(t: number) {
+  pose(t: number, filePulse = 1) {
+    const energy = 1 - THREE.MathUtils.smoothstep(filePulse, 0.42, 1);
+    this.surges.forEach((surge, lane) => {
+      surge.visible = filePulse < 1;
+      if (!surge.visible) return;
+      const start = (t + filePulse * 1.4 + lane * 0.5) % 1;
+      const { tubularSegments, radialSegments } = surge.geometry.parameters;
+      const indicesPerStep = radialSegments * 6;
+      const firstStep = Math.floor(start * tubularSegments / 2);
+      surge.geometry.setDrawRange(firstStep * indicesPerStep, Math.ceil(8 + energy * 27) * indicesPerStep);
+      surge.material.opacity = energy;
+    });
     this.packets.forEach((packet, i) => {
-      const a = TAU * (t + i / 4);
+      const a = TAU * (t + i / 4 + (filePulse < 1 ? filePulse : 0));
       packet.position.copy(this.orbit(a, i % 2));
       packet.rotation.set(-0.16, 0.25 * Math.sin(a), 0.11 * Math.cos(a));
+      packet.scale.setScalar(1 + energy * 0.12);
+      this.shells[i].emissiveIntensity = energy * (0.64 + 0.35 * Math.cos(a));
     });
   }
   dispose() {
