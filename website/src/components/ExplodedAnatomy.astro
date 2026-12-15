@@ -1,0 +1,97 @@
+---
+import { ANATOMY_LAYERS } from '../data/powerpack';
+---
+
+<section class="band band-white band-reveal" id="anatomy" aria-labelledby="anatomy-title">
+  <div class="container">
+    <div class="section-head">
+      <h2 id="anatomy-title" class="section-title">
+        Built around the real 38&nbsp;mm transmitter.
+      </h2>
+      <p class="section-lede">
+        Every control in Mic Pro Powerpack maps directly to real hardware inside the Insta360 Mic Pro TX —
+        from its 6-color Spectra E6 glass face to the three Bluetooth transports inside its 12.2&nbsp;mm puck.
+      </p>
+    </div>
+
+    <div class="anatomy-grid">
+      <div class="anatomy-stage-col">
+        <div class="anatomy-canvas-frame">
+          <canvas
+            id="anatomy-3d-canvas"
+            class="anatomy-canvas"
+            aria-label="Interactive exploded 3D hardware view of Insta360 Mic Pro"
+          ></canvas>
+          <label class="anatomy-slider-bar" for="anatomy-explode-range">
+            <span>Explode view</span>
+            <input
+              id="anatomy-explode-range"
+              type="range"
+              min="0"
+              max="100"
+              value="52"
+              aria-label="Exploded hardware separation percentage"
+            />
+            <span class="anatomy-slider-val tabular" id="anatomy-explode-val">52%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="anatomy-steps" id="anatomy-steps">
+        {ANATOMY_LAYERS.map((item, idx) => (
+          <button
+            type="button"
+            class:list={['anatomy-step', { 'is-active': idx === 1 }]}
+            data-anatomy-layer={item.id}
+            data-anatomy-explode={item.explodeFocus}
+          >
+            <span class="anatomy-step-tag">{item.layer}</span>
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+            <span class="anatomy-step-metric">{item.metric}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { mountExplodedAnatomy } from '../three/ExplodedAnatomyController';
+  import type { AnatomyLayerId } from '../three/types';
+
+  const canvas = document.getElementById('anatomy-3d-canvas') as HTMLCanvasElement | null;
+  const range = document.getElementById('anatomy-explode-range') as HTMLInputElement | null;
+  const rangeVal = document.getElementById('anatomy-explode-val');
+  const cards = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-layer]'));
+
+  const anatomy = canvas ? mountExplodedAnatomy(canvas) : null;
+  anatomy?.setProgress(0.52);
+  anatomy?.setHighlightLayer('bezel-array');
+
+  function setExplodeUI(t: number) {
+    const pct = Math.round(t * 100);
+    if (range) range.value = String(pct);
+    if (rangeVal) rangeVal.textContent = `${pct}%`;
+    anatomy?.setProgress(t);
+  }
+
+  range?.addEventListener('input', () => {
+    const t = Number(range.value) / 100;
+    if (rangeVal) rangeVal.textContent = `${range.value}%`;
+    anatomy?.setProgress(t);
+    anatomy?.setHighlightLayer('all');
+  });
+
+  cards.forEach((card) => {
+    card.addEventListener('click', () => {
+      cards.forEach((c) => c.classList.toggle('is-active', c === card));
+      const layer = (card.dataset.anatomyLayer ?? 'all') as AnatomyLayerId;
+      const focus = Number(card.dataset.anatomyExplode ?? '0.6');
+      setExplodeUI(focus);
+      anatomy?.setHighlightLayer(layer);
+    });
+  });
+
+  (window as unknown as Record<string, unknown>).__micproAnatomy = anatomy;
+</script>

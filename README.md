@@ -14,7 +14,7 @@ ditch the usb-c receiver dongle. ditch muddy 16 khz bluetooth voice. ditch black
 [![release](https://img.shields.io/github/v/release/yigitkonur/insta360-mic-pro-mac?style=flat-square&color=2563eb&label=download)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
 [![license: mit](https://img.shields.io/badge/license-mit-f59e0b?style=flat-square)](LICENSE)
 
-[**download notarized `.dmg` (v1.0.0)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) · [see what it unlocks](#wtf-does-this-actually-unlock) · [install in 10 seconds](#install-in-10-seconds) · [cli / agent control](#local-cli-for-nerds--agents)
+[**live interactive 3d website**](https://micpro-powerpack.yigit35.workers.dev) · [**download notarized `.dmg` (v1.0.0)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) · [see what it unlocks](#wtf-does-this-actually-unlock) · [install in 10 seconds](#install-in-10-seconds) · [cli / agent control](#local-cli-for-nerds--agents)
 
 <br />
 

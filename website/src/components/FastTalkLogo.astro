@@ -1,0 +1,26 @@
+---
+import { mark, wordmark, logoWidth, logoHeight } from '../data/fasttalk-logo';
+
+interface Props {
+  height?: number;
+  markOnly?: boolean;
+  class?: string;
+}
+
+const { height = 20, markOnly = false, class: className = '' } = Astro.props;
+const viewWidth = markOnly ? 28.5 : logoWidth;
+const width = Math.round((viewWidth / logoHeight) * height * 10) / 10;
+---
+
+<svg
+  class:list={['ft-logo', className]}
+  viewBox={`0 0 ${viewWidth} ${logoHeight}`}
+  width={width}
+  height={height}
+  fill="currentColor"
+  role="img"
+  aria-label="Fast Talk"
+>
+  <path d={mark} class="ft-logo-mark" />
+  {!markOnly && wordmark.map(({ d, rule }) => <path d={d} fill-rule={rule} />)}
+</svg>

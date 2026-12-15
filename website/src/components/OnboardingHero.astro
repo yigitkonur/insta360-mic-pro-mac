@@ -1,0 +1,390 @@
+---
+import { ONBOARDING_STEPS, POWERPACK } from '../data/powerpack';
+import { FASTTALK } from '../data/fasttalk';
+---
+
+<section class="hero-stage" id="onboarding" aria-label="Interactive 3D Mic Pro Powerpack walkthrough">
+  <canvas id="hero-backdrop-canvas" class="hero-backdrop-canvas" aria-hidden="true"></canvas>
+
+  <div class="hero-shell">
+    <!-- Top Browser-Talk-style macOS window chrome row -->
+    <div class="onboard-chrome">
+      <div class="onboard-brand-pill">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="traffic-dot red"></span>
+          <span class="traffic-dot yellow"></span>
+          <span class="traffic-dot green"></span>
+        </div>
+        <span class="btn btn-glass btn-sm onboard-brand-chip">
+          <img src="/media/app-icon.png" alt="" width="16" height="16" class="onboard-brand-icon" />
+          <span>{POWERPACK.name}</span>
+        </span>
+      </div>
+
+      <div class="onboard-stepper" role="tablist" aria-label="Feature steps">
+        {ONBOARDING_STEPS.map((step, index) => (
+          <button
+            type="button"
+            role="tab"
+            class:list={['step-pill', { 'is-active': index === 0 }]}
+            aria-selected={index === 0 ? 'true' : 'false'}
+            data-step-trigger={step.id}
+            data-step-index={index}
+          >
+            {step.pill}
+          </button>
+        ))}
+      </div>
+
+      <div class="onboard-toast" id="onboard-toast" aria-live="polite">
+        <span class="toast-check" aria-hidden="true">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+            <path d="M2.5 6.2L5 8.7L9.5 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span id="onboard-toast-text">{ONBOARDING_STEPS[0].toast}</span>
+      </div>
+    </div>
+
+    <!-- Center Floating Translucent Frosted-Glass Window Card -->
+    <div class="onboard-card" id="onboard-card">
+      <div class="onboard-copy">
+        <h1 class="onboard-title" id="onboard-title">{ONBOARDING_STEPS[0].title}</h1>
+        <p class="onboard-body" id="onboard-body">{ONBOARDING_STEPS[0].body}</p>
+
+        <!-- Dynamic interactive step controls (hidden/shown cleanly per step) -->
+        <div class="step-controls" data-step-panel="audio" hidden>
+          <div class="control-row">
+            <div class="seg-group" role="group" aria-label="Wireless audio transport mode">
+              <button type="button" class="seg-btn is-active" data-audio-mode="lc3-48k">
+                48 kHz LC3 HD
+              </button>
+              <button type="button" class="seg-btn" data-audio-mode="hfp-16k">
+                16 kHz HFP (Stock)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-controls" data-step-panel="controls" hidden>
+          <div class="control-row">
+            <div class="seg-group" role="group" aria-label="Transmitter DSP profile">
+              <button type="button" class="seg-btn is-active" data-dsp-preset="studio">Studio</button>
+              <button type="button" class="seg-btn" data-dsp-preset="noisy">Noisy Room</button>
+              <button type="button" class="seg-btn" data-dsp-preset="podcast">Podcast</button>
+            </div>
+            <button type="button" class="swatch-btn" id="strobe-trigger-btn">
+              <span class="swatch-dot is-strobe"></span>
+              <span>Flash LED Strobe</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="step-controls" data-step-panel="eink" hidden>
+          <div class="control-row" role="group" aria-label="6-color Spectra E-Ink preset">
+            <button type="button" class="swatch-btn is-active" data-eink-preset="cyberpunk-cat">
+              <span class="swatch-dot is-yellow"></span>
+              <span>Cyberpunk Cat</span>
+            </button>
+            <button type="button" class="swatch-btn" data-eink-preset="retro-mic">
+              <span class="swatch-dot is-blue"></span>
+              <span>Retro Mic</span>
+            </button>
+            <button type="button" class="swatch-btn" data-eink-preset="zeo-shield">
+              <span class="swatch-dot is-black"></span>
+              <span>ZEO Shield</span>
+            </button>
+            <button type="button" class="swatch-btn" data-eink-preset="on-air">
+              <span class="swatch-dot is-red"></span>
+              <span>ON AIR</span>
+            </button>
+            <button type="button" class="swatch-btn" data-eink-preset="fasttalk">
+              <span class="swatch-dot is-green"></span>
+              <span>Fast Talk</span>
+            </button>
+          </div>
+          <form class="eink-input-wrap" id="eink-custom-form">
+            <input
+              type="text"
+              id="eink-custom-input"
+              class="eink-text-input"
+              maxlength="16"
+              placeholder="Paint custom text onto 3D E-Ink..."
+              aria-label="Custom text for 3D E-Ink display"
+            />
+            <button type="submit" class="btn btn-primary btn-sm">Paint 3D</button>
+          </form>
+        </div>
+
+        <div class="step-controls" data-step-panel="recordings" hidden>
+          <div class="ble-file-list" aria-label="Verified wireless transfer preview">
+            <div class="ble-file-row">
+              <span class="ble-file-name">audio_261215_030609_32bit.ogg</span>
+              <span class="ble-file-meta"><span>04:12</span><span class="ble-badge">WAV → OGG</span></span>
+            </div>
+            <div class="ble-file-row">
+              <span class="ble-file-name">audio_261214_230127_32bit.ogg</span>
+              <span class="ble-file-meta"><span>26:42</span><span class="ble-badge">CRC Verified</span></span>
+            </div>
+            <div class="ble-file-row">
+              <span class="ble-file-name">audio_261210_170410_32bit.ogg</span>
+              <span class="ble-file-meta"><span>30:00</span><span class="ble-badge">Originals Kept</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-controls" data-step-panel="ready" hidden>
+          <div class="control-row">
+            <a class="btn btn-primary" href={POWERPACK.dmgUrl}>
+              <span>Download Mic Pro Powerpack ({POWERPACK.dmgSizeLabel})</span>
+            </a>
+            <a class="btn btn-secondary" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
+              <span>Explore Fast Talk</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Browser Talk style clean 3-row specs summary -->
+        <ul class="onboard-specs" id="onboard-specs">
+          {ONBOARDING_STEPS[0].rows.map((row) => (
+            <li>
+              <span class="spec-key">{row.label}</span>
+              <span class:list={['spec-val', row.accent && `is-${row.accent}`]}>{row.value}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <!-- Right: Live Interactive 3D Hardware & Glass Canvas -->
+      <div class="onboard-3d-wrap" id="onboard-3d-wrap">
+        <canvas
+          id="onboarding-3d-canvas"
+          class="onboard-3d-canvas"
+          aria-label="Interactive 3D model of Insta360 Mic Pro transmitter"
+        ></canvas>
+        <div class="orbit-hint" id="orbit-hint">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2.5 8a5.5 5.5 0 1 1 1.3 3.55M2.5 8V5m0 3h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Drag to spin 3D Mic Pro</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom macOS Onboarding Action Bar -->
+    <div class="onboard-footer">
+      <div>
+        <button type="button" class="btn btn-glass" id="onboard-prev-btn" hidden>
+          <span>← Back</span>
+        </button>
+        <div class="onboard-foot-note" id="onboard-foot-note">
+          <span>
+            <strong>100% Free &amp; Open Source</strong> · Sponsored by <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast Talk</a>
+          </span>
+        </div>
+      </div>
+
+      <div class="onboard-foot-actions">
+        <a class="btn btn-glass" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary" href={POWERPACK.dmgUrl} id="hero-primary-download">
+          <span>Download Free .dmg</span>
+        </a>
+        <button
+          type="button"
+          class="btn btn-primary btn-icon-circle"
+          id="onboard-next-btn"
+          aria-label="Next interactive 3D step"
+          title="Next step"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3.5 8h9m0 0L8.75 4.25M12.5 8l-3.75 3.75" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script id="onboarding-steps-json" type="application/json" set:html={JSON.stringify(ONBOARDING_STEPS)}></script>
+
+<script>
+  import { mountLiquidGlassBackdrop } from '../three/LiquidGlassBackdrop';
+  import { mountOnboardingStage } from '../three/OnboardingStageController';
+  import type {
+    AudioCompareMode,
+    DspPresetId,
+    EInkPresetId,
+    OnboardingStepId,
+  } from '../three/types';
+
+  interface StepSpec {
+    id: OnboardingStepId;
+    pill: string;
+    title: string;
+    body: string;
+    toast: string;
+    rows: Array<{ label: string; value: string; accent?: string }>;
+  }
+
+  const rawJson = document.getElementById('onboarding-steps-json')?.textContent ?? '[]';
+  const steps: StepSpec[] = JSON.parse(rawJson);
+
+  const backdropCanvas = document.getElementById('hero-backdrop-canvas') as HTMLCanvasElement | null;
+  const stageCanvas = document.getElementById('onboarding-3d-canvas') as HTMLCanvasElement | null;
+  const titleEl = document.getElementById('onboard-title');
+  const bodyEl = document.getElementById('onboard-body');
+  const specsEl = document.getElementById('onboard-specs');
+  const toastTextEl = document.getElementById('onboard-toast-text');
+  const prevBtn = document.getElementById('onboard-prev-btn') as HTMLButtonElement | null;
+  const nextBtn = document.getElementById('onboard-next-btn') as HTMLButtonElement | null;
+  const footNoteEl = document.getElementById('onboard-foot-note');
+  const orbitHintEl = document.getElementById('orbit-hint');
+
+  const backdropHandle = backdropCanvas ? mountLiquidGlassBackdrop(backdropCanvas) : null;
+  const stageHandle = stageCanvas
+    ? mountOnboardingStage(stageCanvas, {
+        initialStep: 'overview',
+        onUserOrbit: () => {
+          orbitHintEl?.classList.add('is-hidden');
+        },
+      })
+    : null;
+
+  let currentIndex = 0;
+
+  function setToast(message: string) {
+    if (toastTextEl) toastTextEl.textContent = message;
+  }
+
+  function renderStep(index: number) {
+    currentIndex = (index + steps.length) % steps.length;
+    const step = steps[currentIndex];
+    if (!step) return;
+
+    if (titleEl) titleEl.textContent = step.title;
+    if (bodyEl) bodyEl.textContent = step.body;
+    setToast(step.toast);
+
+    if (specsEl) {
+      specsEl.innerHTML = '';
+      for (const row of step.rows) {
+        const li = document.createElement('li');
+        const keySpan = document.createElement('span');
+        keySpan.className = 'spec-key';
+        keySpan.textContent = row.label;
+        const valSpan = document.createElement('span');
+        valSpan.className = row.accent ? `spec-val is-${row.accent}` : 'spec-val';
+        valSpan.textContent = row.value;
+        li.append(keySpan, valSpan);
+        specsEl.appendChild(li);
+      }
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]').forEach((btn, idx) => {
+      const active = idx === currentIndex;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    document.querySelectorAll<HTMLElement>('[data-step-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.stepPanel !== step.id;
+    });
+
+    if (prevBtn) prevBtn.hidden = currentIndex === 0;
+    if (footNoteEl) footNoteEl.hidden = currentIndex !== 0;
+
+    backdropHandle?.setStep(step.id);
+    stageHandle?.setStep(step.id);
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.stepIndex ?? '0');
+      renderStep(idx);
+    });
+  });
+
+  prevBtn?.addEventListener('click', () => renderStep(currentIndex - 1));
+  nextBtn?.addEventListener('click', () => renderStep(currentIndex + 1));
+
+  // Audio mode toggle
+  document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.audioMode as AudioCompareMode;
+      document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      stageHandle?.setAudioMode(mode);
+      setToast(
+        mode === 'lc3-48k'
+          ? '48 kHz / 96 kbps LC3 HD stream active'
+          : '16 kHz classic HFP preview (stock macOS limit)',
+      );
+    });
+  });
+
+  // DSP preset buttons
+  document.querySelectorAll<HTMLButtonElement>('[data-dsp-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.dspPreset as DspPresetId;
+      document.querySelectorAll<HTMLButtonElement>('[data-dsp-preset]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      stageHandle?.setDspPreset(preset);
+      const labels: Record<DspPresetId, string> = {
+        studio: 'Studio preset: NR Off · Bright · Low-Cut On',
+        noisy: 'Noisy Room preset: Strong NR · Pure Vocals · Dynamic',
+        podcast: 'Podcast preset: Warm Tone · Pure Vocals · Front',
+      };
+      setToast(labels[preset]);
+    });
+  });
+
+  document.getElementById('strobe-trigger-btn')?.addEventListener('click', () => {
+    stageHandle?.triggerLedStrobe();
+    setToast('4-cycle rapid LED locate strobe fired on TX');
+  });
+
+  // E-Ink preset swatches
+  document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.einkPreset as EInkPresetId;
+      document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn);
+      });
+      stageHandle?.setEInkPreset(preset);
+      setToast(`6-color Spectra refresh: ${btn.textContent?.trim() ?? preset}`);
+    });
+  });
+
+  // E-Ink custom text painter
+  const customForm = document.getElementById('eink-custom-form') as HTMLFormElement | null;
+  const customInput = document.getElementById('eink-custom-input') as HTMLInputElement | null;
+  customForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = customInput?.value.trim() || 'ON AIR';
+    document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.einkPreset === 'on-air');
+    });
+    stageHandle?.setEInkPreset('on-air', label);
+    setToast(`Painted “${label}” onto 3D Spectra E-Ink`);
+  });
+
+  // Expose deterministic handle for automated verification & keyboard nav
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement?.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight' && window.scrollY < 400) renderStep(currentIndex + 1);
+    if (e.key === 'ArrowLeft' && window.scrollY < 400 && currentIndex > 0) renderStep(currentIndex - 1);
+  });
+
+  (window as unknown as Record<string, unknown>).__micproHero = {
+    goTo: (id: OnboardingStepId) => {
+      const idx = steps.findIndex((s) => s.id === id);
+      if (idx >= 0) renderStep(idx);
+    },
+    stageHandle,
+    backdropHandle,
+  };
+</script>

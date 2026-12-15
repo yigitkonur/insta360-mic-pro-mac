@@ -1,0 +1,60 @@
+---
+import { POWERPACK } from '../data/powerpack';
+import { FASTTALK } from '../data/fasttalk';
+import FastTalkLogo from './FastTalkLogo.astro';
+---
+
+<section class="closing-band" aria-labelledby="closing-title">
+  <div class="closing-card">
+    <div class="closing-copy">
+      <h2 id="closing-title">Free forever. Signed, notarized, ready in 10&nbsp;seconds.</h2>
+      <p>
+        v{POWERPACK.version} · {POWERPACK.requirements} · {POWERPACK.license}.
+      </p>
+    </div>
+
+    <div class="closing-actions">
+      <a class="btn btn-primary" href={POWERPACK.dmgUrl}>
+        <span>Download .dmg ({POWERPACK.dmgSizeLabel})</span>
+      </a>
+      <a class="btn btn-glass" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
+        <span>View Source on GitHub</span>
+      </a>
+      <a class="btn btn-glass" href={POWERPACK.shaUrl} target="_blank" rel="noopener noreferrer">
+        <span>SHA-256</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-top">
+      <nav class="footer-links" aria-label="Footer">
+        <a href={POWERPACK.releaseUrl} target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href={`${POWERPACK.repoUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">Privacy</a>
+        <a href={`${POWERPACK.repoUrl}/blob/main/ACKNOWLEDGEMENTS.md`} target="_blank" rel="noopener noreferrer">Credits</a>
+        <a href={`${POWERPACK.repoUrl}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">MIT License</a>
+      </nav>
+
+      <a
+        class="footer-sponsor"
+        href={FASTTALK.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Sponsored by Fast Talk — visit fast.talk"
+      >
+        <span>Sponsored by</span>
+        <FastTalkLogo height={18} />
+      </a>
+    </div>
+
+    <div class="footer-bottom">
+      <div class="footer-signoff">{POWERPACK.name}</div>
+      <p class="footer-legal">
+        Independent MIT-licensed community tool built on <a href="https://github.com/george-wyy/mic-pro-mac" target="_blank" rel="noopener noreferrer">george-wyy/mic-pro-mac</a> &amp; <a href="https://github.com/google/liblc3" target="_blank" rel="noopener noreferrer">google/liblc3</a>. Insta360 and Mic Pro are trademarks of their respective owners.
+      </p>
+    </div>
+  </div>
+</footer>

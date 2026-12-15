@@ -83,3 +83,30 @@ jobs:
           name: Mic-Pro-Powerpack-ci
           path: build/Mic-Pro-Powerpack-ci.zip
           retention-days: 7
+
+  website-build:
+    name: Website Astro & TypeScript Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install website dependencies
+        run: npm ci
+
+      - name: Typecheck & build website
+        run: |
+          npx tsc --noEmit
+          npm run build
+          test -f dist/index.html

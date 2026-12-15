@@ -1,0 +1,70 @@
+---
+import { FASTTALK } from '../data/fasttalk';
+import { POWERPACK } from '../data/powerpack';
+import FastTalkLogo from './FastTalkLogo.astro';
+---
+
+<section class="ft-band band-reveal" id="fasttalk" aria-labelledby="ft-title">
+  <div class="container">
+    <div class="ft-frame">
+      <div class="ft-top">
+        <a
+          class="ft-sponsor-lockup"
+          href={FASTTALK.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Sponsored by Fast Talk"
+        >
+          <span>Sponsored by</span>
+          <FastTalkLogo height={24} />
+        </a>
+
+        <a class="ft-cta" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
+          <span>{FASTTALK.ctaLabel}</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4.5 11.5L11.5 4.5M11.5 4.5H5.5M11.5 4.5V10.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </a>
+      </div>
+
+      <div class="ft-hero-grid">
+        <div>
+          <h2 id="ft-title" class="ft-headline">{FASTTALK.pairingHeadline}</h2>
+          <p class="ft-intro">{FASTTALK.pairingIntro}</p>
+        </div>
+
+        <div class="ft-pipeline" aria-label="Insta360 Mic Pro 48 kHz wireless dictation pipeline">
+          <div class="ft-pipe-chain">
+            <span class="ft-node">Mic Pro · 48 kHz LC3</span>
+            <span class="ft-pipe-arrow" aria-hidden="true">→</span>
+            <span class="ft-node">Core Audio Tap</span>
+            <span class="ft-pipe-arrow" aria-hidden="true">→</span>
+            <span class="ft-node is-accent">Fast Talk</span>
+          </div>
+
+          <div class="ft-dictation-box">
+            “Hold a key, talk into your collar mic across the room, and clean text lands at your cursor in Slack, Mail, or your editor.”
+          </div>
+
+          <div class="ft-dictation-meta">
+            <span class="ft-live-dot">{POWERPACK.virtualMicName}</span>
+            <span>60 languages · Any Mac app</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ft-features">
+        {FASTTALK.highlights.map((item) => (
+          <div class="ft-feature-item">
+            <span class="ft-feature-label">
+              <span class:list={['ft-hue-dot', item.hue]} aria-hidden="true"></span>
+              <span>{item.label}</span>
+            </span>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

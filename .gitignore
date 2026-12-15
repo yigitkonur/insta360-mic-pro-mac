@@ -14,3 +14,10 @@ config.json
 *.p8
 *.dmg
 *.zip
+node_modules/
+.astro/
+.wrangler/
+website/dist/
+website/.wrangler/
+website/.verify-3d/
+website/.verify-site/

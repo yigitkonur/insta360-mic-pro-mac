@@ -1,0 +1,50 @@
+---
+import { POWERPACK } from '../data/powerpack';
+import { FASTTALK } from '../data/fasttalk';
+import FastTalkLogo from './FastTalkLogo.astro';
+---
+
+<header class="topbar" id="topbar">
+  <div class="topbar-inner">
+    <a class="topbar-brand" href="#top" aria-label={POWERPACK.name}>
+      <img
+        src="/media/app-icon.png"
+        alt=""
+        width="28"
+        height="28"
+        class="topbar-icon"
+        decoding="async"
+      />
+      <span class="topbar-name">{POWERPACK.name}</span>
+      <span class="topbar-free-tag">Free</span>
+    </a>
+
+    <nav class="topbar-nav" aria-label="Primary">
+      <a href="#onboarding">Interactive 3D</a>
+      <a href="#anatomy">Hardware</a>
+      <a href="#compare">48 kHz vs HFP</a>
+      <a href="#fasttalk">Fast Talk</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <a
+        class="topbar-sponsor"
+        href={FASTTALK.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Sponsored by Fast Talk — visit fast.talk"
+      >
+        <span class="topbar-sponsor-label">Sponsored by</span>
+        <FastTalkLogo height={15} />
+      </a>
+
+      <a class="btn btn-primary btn-sm" href={POWERPACK.dmgUrl}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 2.25v7.5m0 0L4.75 6.5M8 9.75l3.25-3.25M2.75 12.75h10.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Download .dmg</span>
+      </a>
+    </div>
+  </div>
+</header>

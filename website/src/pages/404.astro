@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Topbar from '../components/Topbar.astro';
+import Footer from '../components/Footer.astro';
+import { POWERPACK } from '../data/powerpack';
+---
+
+<BaseLayout title={`Page not found — ${POWERPACK.name}`}>
+  <Topbar />
+  <main class="container not-found-main">
+    <h1 class="section-title not-found-title">Nothing on this channel.</h1>
+    <p class="section-lede not-found-lede">
+      That page does not exist. Head back to the interactive 3D showcase or grab the latest notarized release.
+    </p>
+    <div class="not-found-actions">
+      <a class="btn btn-primary" href="/">Back to Mic Pro Powerpack</a>
+      <a class="btn btn-secondary" href={POWERPACK.dmgUrl}>Download .dmg</a>
+    </div>
+  </main>
+  <Footer />
+</BaseLayout>
