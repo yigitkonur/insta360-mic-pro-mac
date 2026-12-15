@@ -4,19 +4,29 @@
 
 # mic pro powerpack
 
-**the unauthorized, apple-notarized macos superpower suite for insta360 mic pro**
+**the unofficial, fan-made macos app for insta360 mic pro**
 
-ditch the usb-c receiver dongle. ditch muddy 16 khz bluetooth voice. ditch blackhole. ditch pulling out your phone just to tweak gain or slap fresh art on the e-ink screen.
+ditch the usb-c receiver dongle. ditch muddy 16 khz bluetooth voice. ditch blackhole. ditch pulling out your phone just to tweak gain or slap fresh art on the collar screen.
 
-[![macos 15+](https://img.shields.io/badge/macos-15%2B%20apple%20silicon-111111?style=flat-square&logo=apple)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
-[![notarized](https://img.shields.io/badge/gatekeeper-apple%20notarized-22c55e?style=flat-square&logo=apple)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
+[![website](https://img.shields.io/badge/website-insta360micpro.com-111111?style=flat-square)](https://insta360micpro.com)
+[![macos 15+](https://img.shields.io/badge/macos-15%2B%20apple%20silicon-2563eb?style=flat-square&logo=apple)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
 [![ci](https://github.com/yigitkonur/insta360-mic-pro-mac/actions/workflows/ci.yml/badge.svg)](https://github.com/yigitkonur/insta360-mic-pro-mac/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/yigitkonur/insta360-mic-pro-mac?style=flat-square&color=2563eb&label=download)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
+[![release](https://img.shields.io/github/v/release/yigitkonur/insta360-mic-pro-mac?style=flat-square&color=16834b&label=download)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
 [![license: mit](https://img.shields.io/badge/license-mit-f59e0b?style=flat-square)](LICENSE)
 
-[**live interactive 3d website**](https://micpro-powerpack.yigit35.workers.dev) · [**download notarized `.dmg` (v1.0.0)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) · [see what it unlocks](#wtf-does-this-actually-unlock) · [install in 10 seconds](#install-in-10-seconds) · [cli / agent control](#local-cli-for-nerds--agents)
+[**visit insta360micpro.com**](https://insta360micpro.com) · [**download for mac (v1.0.0)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) · [visual artifacts](#visual-artifacts) · [install in 10 seconds](#install-in-10-seconds) · [sponsored by fast talk](https://fast.talk)
 
 <br />
+
+<a href="https://insta360micpro.com">
+  <img src="docs/media/website/hero-3d-overview.webp" alt="mic pro powerpack interactive 3d website at insta360micpro.com" width="900" />
+</a>
+
+</div>
+
+> **Unofficial fan-made project:** Mic Pro Powerpack was built purely for fun and shared free for fellow Mic Pro owners. It has **no affiliation, endorsement, partnership, or commercial interest** with Insta360 (Arashi Vision Inc.). “Insta360” and “Mic Pro” are trademarks of their respective owners.
+
+<div align="center">
 
 <img src="docs/media/powerpack-tour.gif" alt="mic pro powerpack full macos swiftui walkthrough" width="900" />
 
@@ -102,9 +112,53 @@ on newer firmware (like `2.2.0.4`), live wav→ogg transcoding temporarily switc
 
 ---
 
+## visual artifacts
+
+all macos app demos, screenshots, and interactive 3d website visuals live right inside [`docs/media/`](docs/media/) and [`website/public/media/3d/`](website/public/media/3d/) so anyone can inspect, remix, or share them freely.
+
+<table>
+<tr>
+<td width="50%" align="center">
+<a href="https://insta360micpro.com"><img src="docs/media/website/exploded-anatomy.webp" alt="interactive exploded 3d mic pro hardware view" width="440" /></a>
+<br />
+<sub><b>exploded 3d hardware anatomy</b> — interactive layer-by-layer tour on <a href="https://insta360micpro.com/#anatomy">insta360micpro.com</a></sub>
+</td>
+<td width="50%" align="center">
+<a href="https://insta360micpro.com"><img src="docs/media/website/hero-3d-recordings.webp" alt="wireless bluetooth recordings 3d hero mode" width="440" /></a>
+<br />
+<sub><b>cable-free recordings stage</b> — live 3d onboarding tour at <a href="https://insta360micpro.com">insta360micpro.com</a></sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<a href="https://insta360micpro.com/#ecosystem"><img src="docs/media/website/app-ecosystem.webp" alt="compatible mac apps ecosystem" width="440" /></a>
+<br />
+<sub><b>works in every mac app</b> — zoom, meet, obs, discord, slack, descript &amp; fast talk</sub>
+</td>
+<td width="50%" align="center">
+<a href="https://fast.talk"><img src="docs/media/website/fasttalk-3d.webp" alt="sponsored by fast talk 3d dictation showcase" width="440" /></a>
+<br />
+<sub><b>sponsored by fast talk</b> — clear wireless mic pro voice typing at <a href="https://fast.talk">fast.talk</a></sub>
+</td>
+</tr>
+</table>
+
+<details>
+<summary>view 3d social card &amp; 3-step visual overview</summary>
+<br />
+<p align="center">
+<img src="docs/media/website/how-it-works.webp" alt="three steps to clear wireless audio on mac" width="860" />
+</p>
+<p align="center">
+<img src="docs/media/website/share-card.png" alt="insta360micpro.com 3d share card" width="720" />
+</p>
+</details>
+
+---
+
 ## install in 10 seconds
 
-### option 1: grab the apple-notarized `.dmg` (recommended)
+### option 1: grab the `.dmg` (recommended)
 
 1. head to [**releases → latest**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) and grab `Mic-Pro-Powerpack-v1.0.0.dmg`.
 2. drag **`Mic Pro Powerpack.app`** into `/Applications` and launch it.
@@ -184,4 +238,6 @@ massive love to the shoulders this powerpack stands on:
 - **[yigitkonur/reverse-engineering-insta360-mic](https://github.com/yigitkonur/reverse-engineering-insta360-mic)** — clean-room protocol research for `FE EF` framing, all 18 tx attributes, 6-color e-ink packing, and rfcomm port 12 48 khz lc3 audio decoding.
 - **[google/liblc3](https://github.com/google/liblc3)** (apache-2.0) — the rock-solid lc3 audio decoder bundled inside the app.
 
-mit licensed — see [LICENSE](LICENSE) and [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md). insta360 and mic pro are trademarks of their respective owners; this is an independent community project.
+mit licensed — see [LICENSE](LICENSE) and [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
+
+**trademark & independence notice:** mic pro powerpack is an independent, unofficial, fan-made open-source project built purely for fun. it has no affiliation, endorsement, sponsorship, or commercial relationship with insta360 (arashi vision inc.). “insta360” and “mic pro” are trademarks of their respective owners. live interactive site at [insta360micpro.com](https://insta360micpro.com), sponsored by [fast talk](https://fast.talk).

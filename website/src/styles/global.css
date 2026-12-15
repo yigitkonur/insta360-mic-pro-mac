@@ -3135,8 +3135,19 @@ section[id] {
   text-decoration-thickness: 1px;
 }
 
+.footer-disclaimer {
+  margin-top: clamp(32px, 4.5vw, 52px);
+  padding: 16px 20px;
+  border-radius: var(--radius-control);
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
 .footer-meta {
-  margin-top: clamp(36px, 5vw, 64px);
+  margin-top: 22px;
   padding-top: 22px;
   border-top: 1px solid var(--border-subtle);
   display: flex;

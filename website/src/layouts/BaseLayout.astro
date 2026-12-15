@@ -10,11 +10,14 @@ interface Props {
 }
 
 const {
-  title = `${POWERPACK.name} — Free Mac App for Insta360 Mic Pro`,
+  title = `${POWERPACK.name} — Unofficial Free Mac App for Insta360 Mic Pro`,
   description = POWERPACK.description,
 } = Astro.props;
 
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).toString() : undefined;
+const ogImage = Astro.site
+  ? new URL('/media/share-card.png', Astro.site).toString()
+  : '/media/share-card.png';
 ---
 
 <!doctype html>
@@ -29,13 +32,14 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).toString(
     <link rel="apple-touch-icon" href="/media/app-icon.png" />
 
     <meta property="og:type" content="website" />
+    {canonical && <meta property="og:url" content={canonical} />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:image" content="/media/share-card.png" />
+    <meta property="og:image" content={ogImage} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
-    <meta name="twitter:image" content="/media/share-card.png" />
+    <meta name="twitter:image" content={ogImage} />
 
     <link rel="preload" href="/fonts/google-sans-flex-500-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/geist-400-latin.woff2" as="font" type="font/woff2" crossorigin />

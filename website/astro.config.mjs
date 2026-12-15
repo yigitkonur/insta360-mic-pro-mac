@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 
 export default defineConfig({
   output: 'static',
-  site: 'https://micpro-powerpack.yigit35.workers.dev',
+  site: 'https://insta360micpro.com',
   build: {
     assets: '_astro',
   },

@@ -84,16 +84,20 @@ import FastTalkLogo from './FastTalkLogo.astro';
         </div>
 
         <div class="footer-col">
-          <h2 class="footer-head" id="footer-col-3">Project</h2>
+          <h2 class="footer-head" id="footer-col-3">Open Source</h2>
           <ul role="list" aria-labelledby="footer-col-3">
+            <li><a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a></li>
+            <li><a href={`${POWERPACK.repoUrl}#visual-artifacts`} target="_blank" rel="noopener noreferrer">Visual Gallery ↗</a></li>
             <li><a href={POWERPACK.releaseUrl} target="_blank" rel="noopener noreferrer">Downloads ↗</a></li>
-            <li><a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub ↗</a></li>
             <li><a href={`${POWERPACK.repoUrl}/blob/main/PRIVACY.md`} target="_blank" rel="noopener noreferrer">Privacy ↗</a></li>
-            <li><a href={`${POWERPACK.repoUrl}/blob/main/ACKNOWLEDGEMENTS.md`} target="_blank" rel="noopener noreferrer">Credits ↗</a></li>
             <li><a href={`${POWERPACK.repoUrl}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">MIT License ↗</a></li>
           </ul>
         </div>
       </nav>
+    </div>
+
+    <div class="footer-disclaimer" role="note" aria-label="Trademark and independence notice">
+      <p>{POWERPACK.trademarkNotice}</p>
     </div>
 
     <div class="footer-meta">
@@ -102,7 +106,6 @@ import FastTalkLogo from './FastTalkLogo.astro';
         <a href="https://github.com/george-wyy/mic-pro-mac" target="_blank" rel="noopener noreferrer">george-wyy/mic-pro-mac ↗</a>{' '}
         &amp;{' '}
         <a href="https://github.com/google/liblc3" target="_blank" rel="noopener noreferrer">google/liblc3 ↗</a>.
-        Insta360 and Mic Pro are trademarks of their respective owners.
       </p>
       <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer" class="footer-meta-ft">
         Sponsored by Fast Talk (fast.talk) ↗

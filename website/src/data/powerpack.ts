@@ -3,7 +3,10 @@ export const POWERPACK = {
   version: '1.0.0',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
-    'Free Mac app for Insta360 Mic Pro. Clear studio voice over Bluetooth with no receiver, live controls in your menu bar, custom collar screen art, and cable-free recordings.',
+    'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Clear studio voice over Bluetooth with no receiver, live menu bar controls, custom collar screen art, and cable-free recordings. Not affiliated with Insta360.',
+  trademarkNotice:
+    'Unofficial fan-made project. Mic Pro Powerpack was built purely for fun and shared free for fellow Mic Pro owners — with no affiliation, endorsement, or commercial interest with Insta360 (Arashi Vision Inc.). “Insta360” and “Mic Pro” are trademarks of their respective owners.',
+  siteUrl: 'https://insta360micpro.com',
   repoUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac',
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   dmgUrl:
@@ -424,6 +427,10 @@ export const TRUST_CARDS = [
 ] as const;
 
 export const FAQ_ITEMS = [
+  {
+    q: 'Is this an official Insta360 app?',
+    a: 'No — Mic Pro Powerpack is an independent, fan-made open-source project built purely for fun for fellow Mic Pro owners. We have no affiliation, partnership, or commercial interest with Insta360 (Arashi Vision Inc.). “Insta360” and “Mic Pro” are trademarks of their respective owners.',
+  },
   {
     q: 'Is it really free — what’s the catch?',
     a: 'No catch at all. Mic Pro Powerpack is free and open source on GitHub. It’s sponsored by Fast Talk, our Mac voice-typing app that pairs naturally with the Mic Pro’s clear wireless audio.',
