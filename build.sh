@@ -108,6 +108,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
+# Strip Finder metadata / extended attributes before code signing so strict/notary verification never trips.
+xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+
 if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
   KEYCHAIN_ARGS=()
   if [[ -n "${MICPRO_KEYCHAIN:-}" ]]; then

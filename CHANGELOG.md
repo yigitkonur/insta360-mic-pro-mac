@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 · Signed & Notarized Public Distribution
+
+- **Apple Developer ID signing & Apple Notarization verified end-to-end** on both `Mic Pro Powerpack.app` and `Mic-Pro-Powerpack-v1.0.1.dmg` with stapled tickets (fixes macOS Gatekeeper warning on launch).
+- **Hardened `build.sh`, `notarize-release.sh`, and `release.yml`**: strips extended attributes before signing, preserves app bundle signatures via `ditto`, and refuses unsigned fallback on release tags.
+- Updated `insta360micpro.com` landing page and interactive 3D walkthrough ready for public distribution.
+
 ## 1.0.0 · Mic Pro Powerpack
 
 First notarized public release of **Mic Pro Powerpack** (`com.yigitkonur.mic-pro-powerpack`), built on the MIT foundation of `george-wyy/mic-pro-mac` with a ground-up native macOS SwiftUI interface and full receiver-free wireless stack:

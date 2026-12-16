@@ -10,6 +10,11 @@ on:
         description: "Release tag to publish (defaults to v<VERSION>)"
         required: false
         default: ""
+      allow_unsigned:
+        description: "Allow unsigned ad-hoc preview build (never allowed for v* tags)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -51,8 +56,11 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if [[ "$HAS_CERT" == "true" && "$HAS_PASS" == "true" && "$HAS_ID" == "true" && "$HAS_KEY_ID" == "true" && "$HAS_ISSUER" == "true" && "$HAS_KEY_P8" == "true" ]]; then
             echo "notarize=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.allow_unsigned }}" == "true" ]]; then
             echo "notarize=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Signing/Notarization secrets are incomplete (cert=$HAS_CERT, pass=$HAS_PASS, id=$HAS_ID, keyId=$HAS_KEY_ID, issuer=$HAS_ISSUER, keyP8=$HAS_KEY_P8). Refusing to publish an unsigned Gatekeeper-rejected release." >&2
+            exit 1
           fi
 
       - name: Import Developer ID certificate & App Store Connect key

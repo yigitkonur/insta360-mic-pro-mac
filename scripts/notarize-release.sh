@@ -46,7 +46,7 @@ ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 echo "==> 5/6 Packaging & notarizing DMG..."
 DMG_STAGING=$(mktemp -d "${TMPDIR:-/tmp}/micpro-dmg-XXXXXX")
 trap 'rm -rf "$DMG_STAGING"' EXIT
-cp -R "$APP_BUNDLE" "$DMG_STAGING/"
+ditto "$APP_BUNDLE" "$DMG_STAGING/Mic Pro Powerpack.app"
 
 CREATED_WITH_CREATE_DMG=0
 if command -v create-dmg >/dev/null 2>&1 && [[ "${MICPRO_SKIP_CREATE_DMG:-0}" != "1" ]]; then
