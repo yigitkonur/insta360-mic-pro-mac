@@ -1,6 +1,6 @@
 export const POWERPACK = {
   name: 'Mic Pro Powerpack',
-  version: '1.0.0',
+  version: '1.0.1',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
     'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear wireless voice, live controls, custom collar screen art, and cable-free recordings.',
@@ -9,9 +9,10 @@ export const POWERPACK = {
   siteUrl: 'https://insta360micpro.com',
   repoUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac',
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
+  releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/tag/v1.0.1',
   dmgUrl:
-    'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.0.0/Mic-Pro-Powerpack-v1.0.0.dmg',
-  dmgSizeLabel: '3.8 MB',
+    'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.0.1/Mic-Pro-Powerpack-v1.0.1.dmg',
+  dmgSizeLabel: '3.9 MB',
   requirements: 'macOS 15+ · Apple Silicon',
   virtualMicName: 'Insta360 Mic Pro 48 kHz HD',
 } as const;
@@ -380,6 +381,10 @@ export const FAQ_ITEMS = [
   {
     q: 'How does it work with Fast Talk for wireless dictation?',
     a: 'For the best dictation experience on your Mac, turn on Clear Audio in Powerpack and select “Insta360 Mic Pro 48 kHz HD” inside Fast Talk. You can stand up, pace the room, and dictate cleanly into any Mac app.',
+  },
+  {
+    q: 'How do I install Mic Pro Powerpack?',
+    a: 'Download the Mac disk image, drag Mic Pro Powerpack into your Applications folder, and open it. Every release is signed with an Apple Developer ID and checked by Apple so it launches cleanly with zero security warnings.',
   },
   {
     q: 'Which Macs does it work on?',

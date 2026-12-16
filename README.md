@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/app-icon.png" width="128" height="128" alt="mic pro powerpack app icon" />
+<img src="docs/media/brand-logo-3d.png" width="128" height="128" alt="mic pro powerpack 3d logo" />
 
 # mic pro powerpack
 
@@ -14,7 +14,7 @@ ditch the usb-c receiver dongle. ditch muddy 16 khz bluetooth voice. ditch black
 [![release](https://img.shields.io/github/v/release/yigitkonur/insta360-mic-pro-mac?style=flat-square&color=16834b&label=download)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
 [![license: mit](https://img.shields.io/badge/license-mit-f59e0b?style=flat-square)](LICENSE)
 
-[**visit insta360micpro.com**](https://insta360micpro.com) · [**download for mac (v1.0.0)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) · [visual artifacts](#visual-artifacts) · [install in 10 seconds](#install-in-10-seconds) · [sponsored by fast talk](https://fast.talk)
+[**visit insta360micpro.com**](https://insta360micpro.com) · [**download for mac (v1.0.1)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.0.1/Mic-Pro-Powerpack-v1.0.1.dmg) · [visual artifacts](#visual-artifacts) · [install in 10 seconds](#install-in-10-seconds) · [sponsored by fast talk](https://fast.talk)
 
 <br />
 
@@ -160,7 +160,7 @@ all macos app demos, screenshots, and interactive 3d website visuals live right 
 
 ### option 1: grab the `.dmg` (recommended)
 
-1. head to [**releases → latest**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest) and grab `Mic-Pro-Powerpack-v1.0.0.dmg`.
+1. head to [**insta360micpro.com/download**](https://insta360micpro.com/download) (or [**releases → latest**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)) and grab `Mic-Pro-Powerpack-v1.0.1.dmg` (apple developer id signed &amp; notarized).
 2. drag **`Mic Pro Powerpack.app`** into `/Applications` and launch it.
 3. make sure your `Insta360 Mic Pro TX` is paired in **system settings → bluetooth** — powerpack auto-detects it on first launch (no terminal config needed when you have one paired mic!).
 4. when you want live settings / e-ink / recordings for the first time, single-press the physical power button on your mic to authorize mac control.
