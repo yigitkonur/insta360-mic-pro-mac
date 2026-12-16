@@ -1,7 +1,6 @@
 ---
 import {
   APP_SCREENS,
-  COMPARISON_ROWS,
   ECOSYSTEM_ROW_1,
   ECOSYSTEM_ROW_2,
   POWERPACK,
@@ -132,60 +131,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
   </div>
 </section>
 
-<section class="compare-band" id="compare" aria-labelledby="compare-title">
-  <div class="compare-inner">
-    <div class="compare-head">
-      <h2 id="compare-title" class="section-title">
-        Sound like yourself, not a phone&nbsp;call.
-      </h2>
-      <p class="section-lede">
-        Out of the box, Mac squeezes Bluetooth microphones into flat headset audio.
-        Powerpack lets your Mic Pro sound as clear as it was built&nbsp;to.
-      </p>
-    </div>
-
-    <div class="freq-compare" aria-label="Voice clarity comparison between standard Mac Bluetooth and Mic Pro Powerpack">
-      <div class="freq-row">
-        <div class="freq-meta">
-          <span class="freq-name">Standard Bluetooth on Mac</span>
-          <span class="freq-spec">Muffled headset voice</span>
-        </div>
-        <div class="freq-track">
-          <div class="freq-fill is-hfp"><span>Compressed phone sound</span></div>
-        </div>
-      </div>
-
-      <div class="freq-row">
-        <div class="freq-meta">
-          <span class="freq-name is-hd">With Mic Pro Powerpack</span>
-          <span class="freq-spec is-hd">Full studio voice clarity</span>
-        </div>
-        <div class="freq-track">
-          <div class="freq-fill is-lc3"><span>Crisp, natural voice — clear calls, recordings &amp; accurate dictation</span></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="compare-ledger" role="table" aria-label="Standard Mac Bluetooth compared with Mic Pro Powerpack">
-      <div class="compare-row is-head" role="row">
-        <span role="columnheader">Everyday use</span>
-        <span role="columnheader">Standard Mac Bluetooth</span>
-        <span role="columnheader" class="is-ours">Mic Pro Powerpack</span>
-      </div>
-      {COMPARISON_ROWS.map((row) => (
-        <div class="compare-row" role="row">
-          <span class="compare-feature" role="cell">{row.feature}</span>
-          <span class="compare-stock" role="cell">{row.stock}</span>
-          <span class="compare-powerpack is-ours" role="cell">
-            <span class="compare-dot" aria-hidden="true"></span>
-            <span>{row.powerpack}</span>
-          </span>
-        </div>
-      ))}
-    </div>
-  </div>
-</section>
-
+<!-- Editorial split showcase: clean index navigation + native 2x Retina pixel-accurate framing -->
 <section class="app-band" id="app-showcase" aria-labelledby="app-showcase-title">
   <div class="container">
     <div class="app-head">
@@ -193,46 +139,54 @@ import FastTalkLogo from './FastTalkLogo.astro';
         Feels right at home on&nbsp;Mac.
       </h2>
       <p class="section-lede">
-        Real screenshots from the free Mac app running with an Insta360 Mic Pro — designed to pair naturally with <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast&nbsp;Talk</a>.
+        Every control lives inside a clean, fast native Mac window and menu bar popover — paired naturally with <a href={FASTTALK.url} target="_blank" rel="noopener noreferrer">Fast&nbsp;Talk</a>.
       </p>
     </div>
 
-    <div class="app-switcher-bar" role="tablist" aria-label="Mac app screens">
-      {APP_SCREENS.map((screen, idx) => (
-        <button
-          type="button"
-          role="tab"
-          id={`screen-tab-${screen.id}`}
-          aria-controls="showcase-tabpanel"
-          class:list={['app-switch-btn', { 'is-active': idx === 0 }]}
-          aria-selected={idx === 0 ? 'true' : 'false'}
-          tabindex={idx === 0 ? 0 : -1}
-          data-screen-index={idx}
-        >
-          {screen.label}
-        </button>
-      ))}
-    </div>
-
-    <div class="app-stage-shell" id="showcase-tabpanel" role="tabpanel" aria-labelledby="screen-tab-hd-audio">
-      <div class="app-stage-frame">
-        <img
-          id="showcase-img"
-          class="app-stage-img"
-          src={APP_SCREENS[0].image}
-          alt={APP_SCREENS[0].label}
-          loading="lazy"
-          decoding="async"
-        />
+    <div class="app-split">
+      <div class="app-index" role="tablist" aria-label="Mac app screens" aria-orientation="vertical">
+        {APP_SCREENS.map((screen, idx) => (
+          <button
+            type="button"
+            role="tab"
+            id={`screen-tab-${screen.id}`}
+            aria-controls="showcase-tabpanel"
+            class:list={['app-index-row', { 'is-active': idx === 0 }]}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+            tabindex={idx === 0 ? 0 : -1}
+            data-screen-index={idx}
+          >
+            <span class="app-index-num tabular">{`0${idx + 1}`}</span>
+            <span class="app-index-body">
+              <strong class="app-index-title">{screen.label}</strong>
+              <span class="app-index-summary">{screen.summary}</span>
+            </span>
+          </button>
+        ))}
       </div>
-      <div class="app-stage-foot">
-        <p class="app-stage-caption" id="showcase-caption">{APP_SCREENS[0].caption}</p>
-        <a class="feat-link" href={POWERPACK.dmgUrl}>
-          <span>Download for Mac</span>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M5 11 11 5M6 5h5v5" />
-          </svg>
-        </a>
+
+      <div class="app-stage-shell" id="showcase-tabpanel" role="tabpanel" aria-labelledby="screen-tab-hd-audio">
+        <div class="app-stage-frame">
+          <img
+            id="showcase-img"
+            class="app-stage-img"
+            src={APP_SCREENS[0].image}
+            alt={APP_SCREENS[0].label}
+            width="1280"
+            height="848"
+            loading="eager"
+            decoding="async"
+          />
+        </div>
+        <div class="app-stage-foot">
+          <p class="app-stage-caption" id="showcase-caption">{APP_SCREENS[0].caption}</p>
+          <a class="feat-link" href={POWERPACK.dmgUrl}>
+            <span>Download for Mac</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M5 11 11 5M6 5h5v5" />
+            </svg>
+          </a>
+        </div>
       </div>
     </div>
   </div>
@@ -244,6 +198,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
   interface AppScreen {
     id: string;
     label: string;
+    isPopover: boolean;
     image: string;
     caption: string;
   }
@@ -266,7 +221,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
     if ('requestIdleCallback' in window) {
       (window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(preload);
     } else {
-      setTimeout(preload, 1200);
+      setTimeout(preload, 800);
     }
   }
 
@@ -284,7 +239,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
     if (panel) panel.setAttribute('aria-labelledby', `screen-tab-${item.id}`);
     img.src = item.image;
     img.alt = item.label;
-    img.classList.toggle('is-popover', item.id === 'popover');
+    img.classList.toggle('is-popover', item.isPopover);
     caption.textContent = item.caption;
   }
 
@@ -292,12 +247,15 @@ import FastTalkLogo from './FastTalkLogo.astro';
     tab.addEventListener('click', () => {
       selectScreen(Number(tab.dataset.screenIndex ?? '0'));
     });
+    tab.addEventListener('pointerenter', () => {
+      selectScreen(Number(tab.dataset.screenIndex ?? '0'));
+    });
     tab.addEventListener('keydown', (e) => {
       const cur = Number(tab.dataset.screenIndex ?? '0');
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault();
         selectScreen(cur + 1, true);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
         e.preventDefault();
         selectScreen(cur - 1, true);
       }

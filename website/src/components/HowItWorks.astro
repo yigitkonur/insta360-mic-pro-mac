@@ -1,5 +1,5 @@
 ---
-import { HOW_FACTS } from '../data/powerpack';
+import { HOW_FACTS, POWERPACK } from '../data/powerpack';
 import FastTalkLogo from './FastTalkLogo.astro';
 ---
 
@@ -7,11 +7,77 @@ import FastTalkLogo from './FastTalkLogo.astro';
   <div class="how-inner">
     <div class="how-head">
       <h2 id="how-title" class="how-title">
-        Three steps to clear wireless audio on&nbsp;Mac.
+        Leave that chunky USB-C receiver in the&nbsp;box.
       </h2>
       <p class="how-lede">
-        Pair your Mic Pro once in Bluetooth settings, turn on clear audio, and talk in any app you already&nbsp;use.
+        We reverse-engineered the Mic Pro’s Bluetooth link on top of open-source research, so nothing sticks out of your MacBook ports anymore — pair once, turn on clear audio, and talk anywhere.
       </p>
+    </div>
+
+    <!-- Real MacBook side-edge scale contrast: bulky RX receiver plugged in vs empty flush ports -->
+    <div class="dongle-contrast" aria-label="MacBook port comparison: USB-C receiver plugged in versus wireless Powerpack connection">
+      <figure class="dongle-card is-before">
+        <div class="dongle-stage">
+          <svg viewBox="0 0 460 176" role="img" aria-label="Chunky black Insta360 Mic Pro receiver sticking out of the side USB-C port of a MacBook" class="dongle-svg">
+            <!-- MacBook Pro silver anodized left chassis edge -->
+            <path d="M0 44 L176 44 Q188 44 190 56 L190 128 Q188 142 174 142 L0 142 Z" fill="#e6e9ef" stroke="#c3c8d2" stroke-width="1.5" />
+            <path d="M0 32 L182 32 Q186 32 186 44 L0 44 Z" fill="#f3f5f8" stroke="#c3c8d2" stroke-width="1.2" />
+            <rect x="6" y="76" width="128" height="22" rx="4" fill="#d5dae3" />
+            <rect x="148" y="81" width="22" height="12" rx="6" fill="#2d313b" />
+            <!-- Empty second port & active occupied port -->
+            <rect x="180" y="68" width="10" height="14" rx="2" fill="#9ea6b4" />
+            <rect x="180" y="96" width="10" height="14" rx="2" fill="#9ea6b4" />
+            <!-- USB-C male neck protruding awkwardly out of the port -->
+            <rect x="186" y="71" width="38" height="10" rx="2" fill="#adb5c2" stroke="#7d8594" stroke-width="1.2" />
+            <rect x="220" y="68" width="14" height="16" rx="2" fill="#414652" />
+            <!-- Rectangular Insta360 Mic Pro RX receiver block (~34mm overhang) -->
+            <rect x="232" y="42" width="126" height="68" rx="14" fill="#1b1e25" stroke="#0d0f13" stroke-width="1.5" />
+            <!-- OLED screen & dial details on RX block -->
+            <rect x="248" y="54" width="66" height="36" rx="5" fill="#101318" stroke="#313744" stroke-width="1" />
+            <text x="281" y="70" text-anchor="middle" fill="#68d391" font-family="ui-monospace, monospace" font-size="10" font-weight="600">RX LINK</text>
+            <text x="281" y="83" text-anchor="middle" fill="#9ea6b4" font-family="ui-sans-serif, sans-serif" font-size="8">Dongle plugged</text>
+            <!-- Side rotary dial -->
+            <circle cx="336" cy="76" r="11" fill="#2b303a" stroke="#454c5b" stroke-width="1.5" />
+            <circle cx="336" cy="76" r="4" fill="#15181e" />
+            <!-- Overhang callout bracket -->
+            <path d="M190 124 V134 H358 V124" fill="none" stroke="#b58835" stroke-width="1.5" stroke-linecap="round" />
+            <line x1="274" y1="134" x2="274" y2="146" stroke="#b58835" stroke-width="1.5" />
+            <text x="274" y="160" text-anchor="middle" fill="#8a5a1c" font-family="Geist, sans-serif" font-size="12.5" font-weight="600">Blocks your side port &amp; sticks out</text>
+          </svg>
+        </div>
+        <figcaption class="dongle-caption">
+          <strong>Without Powerpack</strong>
+          <span>You need the boxy RX receiver plugged into your MacBook’s USB-C port — awkward in tight café tables or laptop sleeves.</span>
+        </figcaption>
+      </figure>
+
+      <figure class="dongle-card is-after">
+        <div class="dongle-stage">
+          <svg viewBox="0 0 460 176" role="img" aria-label="Empty flush MacBook USB-C ports wirelessly connected over Bluetooth to only the round Insta360 Mic Pro" class="dongle-svg">
+            <!-- MacBook Pro silver anodized left chassis edge with completely flush empty ports -->
+            <path d="M0 44 L176 44 Q188 44 190 56 L190 128 Q188 142 174 142 L0 142 Z" fill="#e6e9ef" stroke="#c3c8d2" stroke-width="1.5" />
+            <path d="M0 32 L182 32 Q186 32 186 44 L0 44 Z" fill="#f3f5f8" stroke="#c3c8d2" stroke-width="1.2" />
+            <rect x="6" y="76" width="128" height="22" rx="4" fill="#d5dae3" />
+            <rect x="148" y="81" width="22" height="12" rx="6" fill="#2d313b" />
+            <rect x="180" y="68" width="9" height="14" rx="3" fill="#2d313b" />
+            <rect x="180" y="96" width="9" height="14" rx="3" fill="#2d313b" />
+            <!-- Smooth wireless Bluetooth waves instead of any dongle -->
+            <path d="M214 68 Q226 86 214 104" fill="none" stroke="#16834b" stroke-width="2.4" stroke-linecap="round" opacity="0.45" />
+            <path d="M230 60 Q246 86 230 112" fill="none" stroke="#16834b" stroke-width="2.4" stroke-linecap="round" opacity="0.7" />
+            <path d="M246 52 Q266 86 246 120" fill="none" stroke="#16834b" stroke-width="2.4" stroke-linecap="round" />
+            <!-- Compact 38mm round TX mic floating cleanly -->
+            <circle cx="332" cy="86" r="44" fill="#1e222b" stroke="#0d0f13" stroke-width="1.5" />
+            <circle cx="332" cy="86" r="39" fill="none" stroke="#16834b" stroke-width="2.5" />
+            <circle cx="332" cy="86" r="34" fill="#1d5ec2" />
+            <path d="M312 86 L320 86 L324 76 L330 96 L336 70 L342 92 L347 86 L352 86" fill="none" stroke="#e5c81b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+            <text x="332" y="154" text-anchor="middle" fill="#16834b" font-family="Geist, sans-serif" font-size="12.5" font-weight="600">Zero dongle · Every port free</text>
+          </svg>
+        </div>
+        <figcaption class="dongle-caption">
+          <strong>With Mic Pro Powerpack</strong>
+          <span>Leave the RX unit at home. Reverse-engineered Mac Bluetooth connects straight to the round collar mic you’re already wearing.</span>
+        </figcaption>
+      </figure>
     </div>
 
     <ol class="how-steps" role="list">
@@ -44,7 +110,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
             <path d="M6.5 5.5 13.5 12.5 10 16V4l3.5 3.5-7 7" />
           </svg>
           <span>
-            <strong>Pair once over Bluetooth.</strong> Open Mic Pro Powerpack and press the mic’s power button once when asked. No USB-C receiver&nbsp;needed.
+            <strong>Drop into Applications &amp; pair once.</strong> Press your mic’s power button once when asked — it auto-connects from then on with no receiver.
           </span>
         </p>
       </li>
@@ -87,7 +153,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
             <path d="M3 10h2.5l2-5.5 3 11 2-5.5H17" />
           </svg>
           <span>
-            <strong>Turn on clear wireless audio.</strong> Powerpack makes your mic show up with full studio clarity in Zoom, OBS, and Fast Talk — no extra drivers to&nbsp;install.
+            <strong>Turn on clear wireless audio.</strong> Pick <strong>{POWERPACK.virtualMicName}</strong> in Zoom, OBS, or Fast Talk — no extra audio drivers required.
           </span>
         </p>
       </li>
@@ -120,7 +186,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
             <circle cx="7" cy="14" r="1.5" />
           </svg>
           <span>
-            <strong>Control everything from your desk.</strong> Switch voice presets, flash the light to find your mic, copy recordings, and customize the collar&nbsp;screen.
+            <strong>Control everything from your desk.</strong> Switch voice presets, flash the light to find your mic, pull clips, and customize the collar&nbsp;screen.
           </span>
         </p>
       </li>

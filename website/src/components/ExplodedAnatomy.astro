@@ -9,8 +9,7 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
         Made for every part of the&nbsp;mic.
       </h2>
       <p class="section-lede">
-        Every control in Mic Pro Powerpack pairs with a real part of the Insta360 Mic Pro —
-        from the color screen on the front to the magnetic back you clip onto your&nbsp;collar.
+        Scroll to watch the 38&nbsp;mm mic open layer by layer — every control in Powerpack maps straight to the real hardware inside your&nbsp;collar&nbsp;mic.
       </p>
     </div>
 
@@ -55,6 +54,7 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
             data-anatomy-layer={item.id}
             data-anatomy-explode={item.explodeFocus}
             data-anatomy-yaw={item.yaw}
+            data-anatomy-index={idx}
           >
             <span class="anatomy-index tabular">{item.index}</span>
             <span class="anatomy-row-body">
@@ -72,6 +72,7 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
   import { mountExplodedAnatomy } from '../three/ExplodedAnatomyController';
   import type { AnatomyLayerId } from '../three/types';
 
+  const band = document.getElementById('anatomy');
   const canvas = document.getElementById('anatomy-3d-canvas') as HTMLCanvasElement | null;
   const range = document.getElementById('anatomy-explode-range') as HTMLInputElement | null;
   const rangeVal = document.getElementById('anatomy-explode-val');
@@ -82,18 +83,65 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
   anatomy?.setProgress(0.52);
   anatomy?.setHighlightLayer('bezel-array');
 
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let manualOverride = false;
+  let scrollRaf = 0;
+
   function setExplodeUI(t: number) {
-    const pct = Math.round(t * 100);
+    const clamped = Math.max(0, Math.min(1, t));
+    const pct = Math.round(clamped * 100);
     if (range) range.value = String(pct);
     if (rangeVal) rangeVal.textContent = `${pct}%`;
-    anatomy?.setProgress(t);
+    anatomy?.setProgress(clamped);
   }
 
   function setViewPillActive(viewId: string) {
     viewPills.forEach((p) => p.classList.toggle('is-active', p.dataset.anatomyView === viewId));
   }
 
+  function highlightRow(index: number) {
+    rows.forEach((r, i) => {
+      const active = i === index;
+      r.classList.toggle('is-active', active);
+      r.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function syncFromScroll() {
+    scrollRaf = 0;
+    if (!band || !anatomy || manualOverride || reducedMotion) return;
+    const rect = band.getBoundingClientRect();
+    const vh = window.innerHeight || 900;
+    // Animate smoothly while the section passes through the central viewport window
+    const start = vh * 0.72;
+    const end = -(rect.height - vh * 0.48);
+    if (rect.top > vh + 80 || rect.bottom < -80) return;
+    const raw = (start - rect.top) / Math.max(1, start - end);
+    const p = Math.max(0, Math.min(1, raw));
+    const explode = 0.08 + p * 0.78;
+    anatomy.clearViewAngle?.();
+    setExplodeUI(explode);
+    setViewPillActive(explode < 0.16 ? 'front' : 'split');
+    const stageIdx = p < 0.25 ? 0 : p < 0.55 ? 1 : p < 0.82 ? 2 : 3;
+    const layer = (rows[stageIdx]?.dataset.anatomyLayer ?? 'all') as AnatomyLayerId;
+    anatomy.setHighlightLayer(layer);
+    highlightRow(stageIdx);
+  }
+
+  if (!reducedMotion && band) {
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (!scrollRaf && !manualOverride) {
+          scrollRaf = requestAnimationFrame(syncFromScroll);
+        }
+      },
+      { passive: true },
+    );
+  }
+
   range?.addEventListener('input', () => {
+    manualOverride = true;
     const t = Number(range.value) / 100;
     if (rangeVal) rangeVal.textContent = `${range.value}%`;
     anatomy?.setProgress(t);
@@ -103,39 +151,35 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
 
   viewPills.forEach((pill) => {
     pill.addEventListener('click', () => {
+      manualOverride = true;
       const mode = pill.dataset.anatomyView ?? 'split';
       setViewPillActive(mode);
-      const ext = anatomy as unknown as { setViewAngle?: (yaw: number, pitch?: number) => void };
       if (mode === 'front') {
         setExplodeUI(0);
         anatomy?.setHighlightLayer('all');
-        ext?.setViewAngle?.(0, 0.08);
+        anatomy?.setViewAngle(0, 0.08);
       } else if (mode === 'back') {
         setExplodeUI(0.14);
         anatomy?.setHighlightLayer('back-mount');
-        ext?.setViewAngle?.(Math.PI, 0.24);
+        anatomy?.setViewAngle(Math.PI, 0.24);
       } else {
         setExplodeUI(0.68);
         anatomy?.setHighlightLayer('all');
-        ext?.setViewAngle?.(-1.1, 0.16);
+        anatomy?.setViewAngle(-1.1, 0.16);
       }
     });
   });
 
-  rows.forEach((row) => {
+  rows.forEach((row, idx) => {
     row.addEventListener('click', () => {
-      rows.forEach((r) => {
-        const active = r === row;
-        r.classList.toggle('is-active', active);
-        r.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      manualOverride = true;
+      highlightRow(idx);
       const layer = (row.dataset.anatomyLayer ?? 'all') as AnatomyLayerId;
       const focus = Number(row.dataset.anatomyExplode ?? '0.55');
       const yaw = Number(row.dataset.anatomyYaw ?? '-0.85');
       setExplodeUI(focus);
       anatomy?.setHighlightLayer(layer);
-      const ext = anatomy as unknown as { setViewAngle?: (yaw: number, pitch?: number) => void };
-      ext?.setViewAngle?.(yaw, yaw > 2 ? 0.24 : 0.16);
+      anatomy?.setViewAngle(yaw, yaw > 2 ? 0.24 : 0.16);
       setViewPillActive(yaw > 2 ? 'back' : focus < 0.25 ? 'front' : 'split');
     });
   });

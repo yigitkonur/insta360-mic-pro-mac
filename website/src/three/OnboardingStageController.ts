@@ -3,7 +3,6 @@ import { MicProModel } from './MicProModel';
 import {
   BluetoothPacketRings,
   ControlDockArtifact,
-  CrystalCheckArtifact,
   LC3WaveBeam,
   animationBlend,
 } from './StageArtifacts';
@@ -29,10 +28,11 @@ interface Shot {
   explode: number;
   led: string;
 }
+
 const shots: Record<OnboardingStepId, Shot> = {
-  overview: { x: 0, y: 0.12, size: 1.09, yaw: -0.52, pitch: 0.3, roll: 0.15, explode: 0, led: '#27bb77' },
+  overview: { x: 0, y: 0.1, size: 1.1, yaw: -0.42, pitch: 0.26, roll: 0.12, explode: 0, led: '#27bb77' },
   audio: { x: -1.16, y: 0.15, size: 0.72, yaw: -0.56, pitch: 0.14, roll: 0.06, explode: 0, led: '#328af4' },
-  controls: { x: -0.51, y: 0.6, size: 0.8, yaw: -0.48, pitch: 0.17, roll: 0.12, explode: 0, led: '#3de5a8' },
+  controls: { x: -0.46, y: 0.62, size: 0.8, yaw: -0.42, pitch: 0.18, roll: 0.11, explode: 0, led: '#3de5a8' },
   eink: { x: 0, y: 0.1, size: 1.15, yaw: 0, pitch: 0, roll: 0, explode: 0, led: '#99d9e7' },
   recordings: {
     x: -0.38,
@@ -44,7 +44,6 @@ const shots: Record<OnboardingStepId, Shot> = {
     explode: 0.35,
     led: '#e74454',
   },
-  ready: { x: -0.91, y: 0.4, size: 0.77, yaw: -0.48, pitch: 0.17, roll: 0.08, explode: 0, led: '#43c98c' },
 };
 
 export function mountOnboardingStage(
@@ -56,15 +55,62 @@ export function mountOnboardingStage(
   const mic = new MicProModel(surface.invalidate);
   const beam = new LC3WaveBeam(),
     dock = new ControlDockArtifact(),
-    packets = new BluetoothPacketRings(),
-    check = new CrystalCheckArtifact();
+    packets = new BluetoothPacketRings();
   const shadow = contactShadow(4.2, 0.52, 0.3);
-  const artifacts = { audio: beam, controls: dock, recordings: packets, ready: check };
+  const artifacts = { audio: beam, controls: dock, recordings: packets };
   for (const shape of Object.values(artifacts)) shape.visible = false;
   surface.scene.add(shadow, mic, ...Object.values(artifacts));
-  const orbit = new PointerOrbit(canvas, () => surface.live(), options.onUserOrbit);
+
+  let userHasDragged = false;
+  const orbit = new PointerOrbit(canvas, () => surface.live(), () => {
+    userHasDragged = true;
+    options.onUserOrbit?.();
+  });
+
+  // 3D click & hover raycasting for interactive Equalizer Bars in the Controls step
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
+  let downX = 0;
+  let downY = 0;
+  let downActive = false;
+  const pickPreset = (clientX: number, clientY: number): DspPresetId | null => {
+    if (step !== 'controls' || !dock.visible) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, surface.camera);
+    const hits = raycaster.intersectObjects(dock.interactiveObjects, false);
+    const hit = hits[0]?.object;
+    return (hit?.userData?.dspPreset as DspPresetId | undefined) ?? null;
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    downX = e.clientX;
+    downY = e.clientY;
+    downActive = true;
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (!downActive) return;
+    downActive = false;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) >= 6) return;
+    const hitPreset = pickPreset(e.clientX, e.clientY);
+    if (hitPreset) {
+      dsp = hitPreset;
+      options.onSelectDspPreset?.(hitPreset);
+      surface.live();
+    }
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const hovered = pickPreset(e.clientX, e.clientY);
+    canvas.style.cursor = hovered ? 'pointer' : '';
+  };
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointermove', onPointerMove);
+
   mic.rotation.order = 'YXZ';
-  let step = options.initialStep ?? 'overview',
+  const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  let step: OnboardingStepId = options.initialStep ?? 'overview',
     time = 0,
     strobe = 1,
     frameSeek = false;
@@ -85,7 +131,10 @@ export function mountOnboardingStage(
     packetAccent = new THREE.Color('#4fffc1');
   const keys = ['x', 'y', 'size', 'yaw', 'pitch', 'roll', 'explode'] as const;
   const screenForStep = () =>
-    mic.screen.setPreset(step === 'overview' ? 'cyberpunk-cat' : preset, step === 'overview' ? '' : label);
+    mic.screen.setPreset(
+      step === 'eink' ? preset : 'cyberpunk-cat',
+      step === 'eink' ? label : '',
+    );
   const live = () => {
     frameSeek = false;
     surface.live();
@@ -96,15 +145,20 @@ export function mountOnboardingStage(
       blend = snap ? 1 : animationBlend(dt, 7.6);
     for (const key of keys) state[key] = THREE.MathUtils.lerp(state[key], shot[key], blend);
     led.lerp(targetLed.set(shot.led), blend);
-    const breathe = step === 'eink' ? 0 : Math.sin(time * TAU);
+    const canAnimate = !snap && !motionQuery.matches;
+    const breathe = step === 'eink' || !canAnimate ? 0 : Math.sin(time * TAU);
+    // Subtle idle turn so users immediately see the mic's machined body depth on Overview & Controls
+    const swayGate = canAnimate && !userHasDragged && (step === 'overview' || step === 'controls') ? 1 : 0;
+    const swayYaw = swayGate * Math.sin(time * TAU) * (step === 'overview' ? 0.24 : 0.18);
+    const swayPitch = swayGate * Math.cos(time * TAU) * 0.04;
     time = (time + dt / 8) % 1;
     orbit.update(snap ? 1 : animationBlend(dt, 12));
     surface.frameObject(step === 'audio' ? 5.87 : 5.05, 4.96);
     mic.position.set(state.x, state.y + breathe * 0.055, 0);
     mic.scale.setScalar(state.size);
     mic.rotation.set(
-      THREE.MathUtils.clamp(state.pitch + orbit.pitch, -1.3, 1.3),
-      state.yaw + orbit.yaw,
+      THREE.MathUtils.clamp(state.pitch + swayPitch + orbit.pitch, -1.3, 1.3),
+      state.yaw + swayYaw + orbit.yaw,
       state.roll + breathe * 0.019,
       'YXZ',
     );
@@ -136,11 +190,6 @@ export function mountOnboardingStage(
       packets.rotation.z = 0.21;
       packets.pose(time, filePulse);
     }
-    if (check.visible) {
-      check.position.set(1.0, -0.53, 1.45);
-      check.scale.setScalar(1.08);
-      check.rotation.set(0.06, -0.13, 0.05 + 0.025 * breathe);
-    }
     return false;
   });
 
@@ -150,8 +199,17 @@ export function mountOnboardingStage(
         cancelPulse();
         step = next;
         time = 0;
+        userHasDragged = false;
+        canvas.style.cursor = '';
         orbit.reset();
         screenForStep();
+        if (next === 'recordings') {
+          pulseStarted = performance.now();
+          pulseTimer = window.setTimeout(() => {
+            pulseStarted = -Infinity;
+            surface.invalidate();
+          }, pulseDuration);
+        }
       }
       live();
     },
@@ -196,6 +254,9 @@ export function mountOnboardingStage(
     },
     dispose() {
       cancelPulse();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointermove', onPointerMove);
       orbit.dispose();
       mic.dispose();
       for (const node of Object.values(artifacts)) node.dispose();

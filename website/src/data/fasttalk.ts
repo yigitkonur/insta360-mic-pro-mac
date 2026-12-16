@@ -1,43 +1,14 @@
-// Strictly verified product facts sourced directly from yigmir/fasttalk-website (src/config/site.ts & src/content/home.ts).
 export const FASTTALK = {
   name: 'Fast Talk',
   url: 'https://fast.talk',
-  heroHeadline: 'Speak. It’s written.',
+  badgeCopy: 'For Mac dictation, try Fast Talk',
   pairingHeadline: 'Speak into your Mic Pro. It’s written in any app on your\u00a0Mac.',
   pairingIntro:
-    'Mic Pro Powerpack is free and open source — sponsored by Fast Talk. Send your Mic Pro’s clear wireless audio straight into Fast Talk to dictate naturally across the room without muffled Bluetooth\u00a0sound.',
-  ctaLabel: 'Explore Fast Talk at fast.talk',
-  tagline: 'Write with your voice, in any app on your Mac.',
-  modes: [
-    {
-      id: 'messages' as const,
-      label: 'Messages',
-      appLabel: 'Messages · Relaxed',
-      sample:
-        '“Hey, grabbing coffee downstairs — walking back with my mic clipped on, let’s kick off the review in five.”',
-    },
-    {
-      id: 'mail' as const,
-      label: 'Mail',
-      appLabel: 'Mail · Polished',
-      sample:
-        '“Hi team, the new Mac build is ready to download and works straight over Bluetooth without the receiver. Let me know how it sounds on your next call.”',
-    },
-    {
-      id: 'code' as const,
-      label: 'Notes & AI',
-      appLabel: 'Notes & AI · Precise',
-      sample:
-        '“Summarize the key decisions from this morning’s call into three short bullet points and draft a friendly follow-up for the design team.”',
-    },
-    {
-      id: 'languages' as const,
-      label: '60 Languages',
-      appLabel: 'Any App · 60 Languages',
-      sample:
-        '“Switch languages mid-sentence without missing a word, or speak naturally into your collar mic and have clean text land right at your cursor.”',
-    },
-  ],
+    'For effortless dictation on your Mac, pair your Mic Pro with Fast Talk — it sponsors Mic Pro Powerpack so every owner can enjoy clear wireless speech without the USB-C receiver.',
+  ctaLabel: 'Try Fast Talk at fast.talk',
+  sampleLabel: 'Works everywhere on Mac · 60 languages',
+  sampleQuote:
+    '“Hey team, walking around the studio with my Mic Pro clipped on — let’s lock the final release and share the build link in Slack.”',
   highlights: [
     {
       hue: 'blue',

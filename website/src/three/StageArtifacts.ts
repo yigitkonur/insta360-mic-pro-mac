@@ -56,8 +56,11 @@ const channels = {
   podcast: { heights: [0.59, 0.38, 0.71], colors: ['#b7bbfb', '#abe5dd', '#ffceac'] },
 } as const;
 
+const PRESET_ORDER: readonly DspPresetId[] = ['studio', 'noisy', 'podcast'];
+
 export class ControlDockArtifact extends THREE.Group {
   private readonly caps: THREE.Group[] = [];
+  private readonly hitZones: THREE.Object3D[] = [];
   private readonly lights: THREE.MeshPhysicalMaterial[] = [];
   private readonly tint = new THREE.Color();
 
@@ -77,10 +80,13 @@ export class ControlDockArtifact extends THREE.Group {
     glass.thickness = 0.24;
     const collar = new THREE.MeshStandardMaterial({ color: '#505968', metalness: 0.86, roughness: 0.28 });
     for (let i = 0; i < 3; i++) {
+      const preset = PRESET_ORDER[i];
       const x = (i - 1) * 0.8;
-      part(this, new THREE.CylinderGeometry(0.246, 0.27, 0.032, 64), collar, x, 0.43);
+      const baseRing = part(this, new THREE.CylinderGeometry(0.246, 0.27, 0.032, 64), collar, x, 0.43);
+      baseRing.userData.dspPreset = preset;
       const peg = new THREE.Group();
       peg.position.set(x, 0.443, 0);
+      peg.userData.dspPreset = preset;
       this.add(peg);
       const profile = [
         [0.001, 0],
@@ -95,25 +101,37 @@ export class ControlDockArtifact extends THREE.Group {
         profile.map(([r, y]) => new THREE.Vector2(r, y)),
         64,
       );
-      part(peg, geometry, glass);
+      const shell = part(peg, geometry, glass);
+      shell.userData.dspPreset = preset;
       const light = new THREE.MeshPhysicalMaterial({
         roughness: 0.3,
         metalness: 0.38,
         clearcoat: 0.7,
         emissiveIntensity: 0.12,
       });
-      part(peg, new THREE.CylinderGeometry(0.141, 0.141, 0.93, 64), light, 0, 0.467);
+      const innerCore = part(peg, new THREE.CylinderGeometry(0.141, 0.141, 0.93, 64), light, 0, 0.467);
+      innerCore.userData.dspPreset = preset;
       const cap = new THREE.MeshPhysicalMaterial({
         color: '#fff1d9',
         metalness: 0.26,
         roughness: 0.28,
         iridescence: 1,
       });
-      part(peg, new THREE.CylinderGeometry(0.142, 0.148, 0.024, 64), cap, 0, 0.965);
+      const capMesh = part(peg, new THREE.CylinderGeometry(0.142, 0.148, 0.024, 64), cap, 0, 0.965);
+      capMesh.userData.dspPreset = preset;
+      // Generous invisible hit cylinder so clicking short or tall bars feels effortless
+      const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      const hitMesh = part(this, new THREE.CylinderGeometry(0.32, 0.32, 1.15, 16), hitMat, x, 0.96);
+      hitMesh.userData.dspPreset = preset;
       this.caps.push(peg);
+      this.hitZones.push(hitMesh, shell, innerCore, capMesh, baseRing);
       this.lights.push(light);
     }
     this.setPreset('studio', 1);
+  }
+
+  get interactiveObjects(): THREE.Object3D[] {
+    return this.hitZones;
   }
 
   setPreset(preset: DspPresetId, blend: number) {

@@ -17,7 +17,6 @@ const shots = [
   ['step-controls-dock', 'controls'],
   ['step-eink-retro', 'eink'],
   ['step-recordings-ble', 'recordings'],
-  ['step-ready-crystal', 'ready'],
   ['mic-back-view', 'back'],
   ['anatomy-exploded', 'anatomy'],
   ['anatomy-rear', 'anatomy-rear'],
@@ -119,7 +118,7 @@ function liveChange(canvas, name, update) {
 }
 function checkHiddenSetters() {
   pose('overview', 0);
-  liveChange(bg, 'Hidden backdrop step', () => backdrop.setStep('ready'));
+  liveChange(bg, 'Hidden backdrop step', () => backdrop.setStep('recordings'));
   liveChange(tx, 'Hidden onboarding step', () => stage.setStep('audio'));
   liveChange(tx, 'Hidden audio mode', () => stage.setAudioMode('hfp-16k'));
   stage.setAudioMode('lc3-48k');
@@ -297,10 +296,10 @@ function checkForeground() {
 }
 function check() {
   pose('eink',.73); const first=pixels(tx);
-  pose('eink',.94);pose('ready',.23);const other=pixels(tx);
+  pose('eink',.94);pose('controls',.23);const other=pixels(tx);
   pose('eink',.73);const last=pixels(tx);
   if(!same(first,last)) throw Error('E-Ink pixels changed after reverse seek');
-  if(same(first,other)) throw Error('Ready and E-Ink produced the same pixels');
+  if(same(first,other)) throw Error('Controls and E-Ink produced the same pixels');
   const filled=coverage(first);
   if(filled<.12 || filled>.80) throw Error('Unexpected device coverage '+filled);
   function variant(id,change,canvas=tx) {
@@ -322,7 +321,7 @@ function check() {
   let dark=0;
   for(let i=0;i<initialBg.length;i+=4) if(Math.max(initialBg[i],initialBg[i+1],initialBg[i+2])<64)dark++;
   if(dark*4/initialBg.length>.012)throw Error('Backdrop contains black or underexposed glass');
-  pose('ready',.6);if(same(initialBg,pixels(bg)))throw Error('Backdrop did not change');
+  pose('recordings',.6);if(same(initialBg,pixels(bg)))throw Error('Backdrop did not change');
   pose('overview');if(!same(initialBg,pixels(bg))) throw Error('Backdrop seek was history-dependent');
   checkHiddenSetters();
   checkSculpture(fasttalk, fastTalkStage, ['messages', 'mail', 'code', 'languages'],

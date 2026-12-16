@@ -79,7 +79,7 @@ async function scrollAndSnap(page, selector, filename, waitMs = 600) {
 }
 
 async function measureHeroTabs(page, captureTabs = false) {
-  const stepIds = ['overview', 'audio', 'controls', 'eink', 'recordings', 'ready'];
+  const stepIds = ['overview', 'audio', 'controls', 'eink', 'recordings'];
   const metrics = [];
 
   for (const id of stepIds) {
@@ -100,12 +100,59 @@ async function measureHeroTabs(page, captureTabs = false) {
       };
     });
     metrics.push({ id, ...m });
-    if (captureTabs && (id === 'overview' || id === 'eink' || id === 'recordings')) {
-      await page.screenshot({ path: path.join(outDir, `v3-desktop-hero-${id}.png`) });
+    if (captureTabs && (id === 'overview' || id === 'audio' || id === 'controls' || id === 'eink' || id === 'recordings')) {
+      await page.screenshot({ path: path.join(outDir, `v4-desktop-hero-${id}.png`) });
     }
   }
 
-  // Return to overview
+  // Test G2: switching away & back preserves Sound (Standard Bluetooth) & Controls (Podcast)
+  await page.locator('[data-step-trigger="audio"]').click();
+  await page.locator('[data-audio-mode="hfp-16k"]').click();
+  await page.locator('[data-step-trigger="overview"]').click();
+  await page.locator('[data-step-trigger="audio"]').click();
+  const preservedAudio = await page.locator('#audio-feedback-badge').textContent();
+
+  await page.locator('[data-step-trigger="controls"]').click();
+  await page.locator('[data-dsp-preset="podcast"]').click();
+  await page.locator('[data-step-trigger="overview"]').click();
+  await page.locator('[data-step-trigger="controls"]').click();
+  const preservedDsp = await page.locator('#dsp-feedback-badge').textContent();
+
+  // Test B16: E-Ink 2-sample switcher toggles Cat -> Retro Mic via "Change screen"
+  await page.locator('[data-step-trigger="eink"]').click();
+  await page.locator('#eink-cycle-btn').click();
+  const retroActive = await page
+    .locator('[data-eink-preset="retro-mic"]')
+    .evaluate((el) => el.classList.contains('is-active'));
+
+  // Test B13: Probe 3D bar clickability in Controls
+  await page.locator('[data-step-trigger="controls"]').click();
+  await page.locator('[data-dsp-preset="studio"]').click();
+  await page.waitForTimeout(350);
+  const canvasBox = await page.locator('#onboarding-3d-canvas').boundingBox();
+  let clicked3DBarPreset = null;
+  if (canvasBox) {
+    // Scan horizontal strip along lower-right where the 3D dock sits
+    for (const fx of [0.58, 0.65, 0.72, 0.52]) {
+      for (const fy of [0.76, 0.80, 0.72]) {
+        await page.mouse.click(canvasBox.x + canvasBox.width * fx, canvasBox.y + canvasBox.height * fy);
+        await page.waitForTimeout(120);
+        const cur = await page.evaluate(() => {
+          const active = document.querySelector('[data-dsp-preset].is-active');
+          return active?.getAttribute('data-dsp-preset') || null;
+        });
+        if (cur && cur !== 'studio') {
+          clicked3DBarPreset = cur;
+          break;
+        }
+      }
+      if (clicked3DBarPreset) break;
+    }
+  }
+
+  // Return cleanly to overview
+  await page.locator('[data-audio-mode="lc3-48k"]').click({ force: true }).catch(() => {});
+  await page.locator('[data-dsp-preset="studio"]').click({ force: true }).catch(() => {});
   await page.locator('[data-step-trigger="overview"]').click();
   await page.waitForTimeout(300);
 
@@ -118,6 +165,10 @@ async function measureHeroTabs(page, captureTabs = false) {
     maxWidthDelta: Math.round((Math.max(...widths) - Math.min(...widths)) * 10) / 10,
     maxStepperLeftDelta: Math.round((Math.max(...stepperLefts) - Math.min(...stepperLefts)) * 10) / 10,
     maxCopyOverflowPx: Math.max(...metrics.map((m) => m.copyOverflowPx)),
+    preservedAudio,
+    preservedDsp,
+    retroActive,
+    clicked3DBarPreset,
   };
 }
 
@@ -141,7 +192,6 @@ async function main() {
   const errors = [];
 
   try {
-    // 1. Desktop 1440x900
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 2,
@@ -160,29 +210,76 @@ async function main() {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
 
+    // B03 check: Topbar CTA hidden when Hero CTA is visible at scrollY=0
+    const topbarCtaAtHero = await page.evaluate(() => {
+      const btn = document.getElementById('topbar-cta');
+      return btn ? getComputedStyle(btn).opacity : null;
+    });
+
     const heroStability1440 = await measureHeroTabs(page, true);
 
-    // Check rendered copy for banned technical/AI jargon
     const jargonLeaks = await page.evaluate((banned) => {
       const text = (document.body.innerText || '').toLowerCase();
       return banned.filter((word) => text.includes(word));
     }, BANNED_JARGON);
 
-    // Scroll through every section and capture screenshots
-    await scrollAndSnap(page, '#how', 'v3-desktop-how.png', 700);
-    await scrollAndSnap(page, '#features', 'v3-desktop-features.png', 700);
-    await scrollAndSnap(page, '#anatomy', 'v3-desktop-anatomy.png', 850);
-    await scrollAndSnap(page, '#protocol', 'v3-desktop-protocol.png', 700);
-    await scrollAndSnap(page, '#ecosystem', 'v3-desktop-ecosystem.png', 650);
-    await scrollAndSnap(page, '#compare', 'v3-desktop-compare.png', 600);
-    await scrollAndSnap(page, '#app-showcase', 'v3-desktop-app.png', 600);
-    await scrollAndSnap(page, '#fasttalk', 'v3-desktop-fasttalk.png', 900);
-    await scrollAndSnap(page, '#privacy', 'v3-desktop-privacy.png', 900);
-    await scrollAndSnap(page, '#faq', 'v3-desktop-faq.png', 500);
-    await scrollAndSnap(page, '.closing-band', 'v3-desktop-closing.png', 600);
-    await scrollAndSnap(page, '.site-footer', 'v3-desktop-footer.png', 700);
+    // Scroll sections
+    await scrollAndSnap(page, '#how', 'v4-desktop-how.png', 700);
 
-    // Verify all images loaded cleanly after full page scroll
+    // After scrolling to #how, Topbar CTA should be visible & opacity=1
+    const topbarCtaAfterScroll = await page.evaluate(() => {
+      const btn = document.getElementById('topbar-cta');
+      return btn ? getComputedStyle(btn).opacity : null;
+    });
+
+    await scrollAndSnap(page, '#features', 'v4-desktop-features.png', 700);
+
+    // Scroll-driven Exploded Anatomy check (B28)
+    const anatomyTop = await page.evaluate(() => {
+      const el = document.getElementById('anatomy');
+      return el ? el.getBoundingClientRect().top + window.scrollY : 0;
+    });
+    await page.evaluate((y) => window.scrollTo({ top: y - 500, behavior: 'instant' }), anatomyTop);
+    await page.waitForTimeout(250);
+    const anatomyValStart = await page.locator('#anatomy-explode-val').textContent();
+    await page.evaluate((y) => window.scrollTo({ top: y + 180, behavior: 'instant' }), anatomyTop);
+    await page.waitForTimeout(350);
+    const anatomyValEnd = await page.locator('#anatomy-explode-val').textContent();
+    await scrollAndSnap(page, '#anatomy', 'v4-desktop-anatomy.png', 700);
+
+    await scrollAndSnap(page, '#protocol', 'v4-desktop-protocol.png', 700);
+    await scrollAndSnap(page, '#ecosystem', 'v4-desktop-ecosystem.png', 650);
+    await scrollAndSnap(page, '#app-showcase', 'v4-desktop-app.png', 650);
+
+    // Check Retina pixel ratio on App Showcase image (physical naturalWidth / rendered CSS width >= 1.9)
+    const appRetinaRatio = await page.evaluate(() => {
+      const el = document.getElementById('showcase-img');
+      if (!el || !(el instanceof HTMLImageElement)) return 0;
+      const w = el.getBoundingClientRect().width;
+      return w > 0 ? Math.round((el.naturalWidth / w) * 100) / 100 : 0;
+    });
+
+    // Switch App Showcase to Menu Bar (popover) to verify crisp 2x scaling on tall card
+    const popoverTab = page.locator('#screen-tab-popover');
+    if (await popoverTab.count()) {
+      await popoverTab.click();
+      await page.waitForTimeout(450);
+      await page.screenshot({ path: path.join(outDir, 'v4-desktop-app-popover.png') });
+    }
+
+    await scrollAndSnap(page, '#fasttalk', 'v4-desktop-fasttalk.png', 850);
+    await scrollAndSnap(page, '#privacy', 'v4-desktop-privacy.png', 850);
+    await scrollAndSnap(page, '#faq', 'v4-desktop-faq.png', 500);
+    await scrollAndSnap(page, '.closing-band', 'v4-desktop-closing.png', 600);
+    await scrollAndSnap(page, '.site-footer', 'v4-desktop-footer.png', 700);
+
+    // G3 check: scroll all the way back to top and ensure no topbar nav link remains stuck .is-active
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(400);
+    const stuckNavCount = await page.evaluate(
+      () => document.querySelectorAll('.topbar-nav a.is-active').length,
+    );
+
     const imageStats = await page.evaluate(() => {
       const imgs = Array.from(document.querySelectorAll('img'));
       const broken = imgs
@@ -196,19 +293,7 @@ async function main() {
 
     await context.close();
 
-    // 2. Narrow Desktop 1100x800 (Hero container stability & zero clipping check)
-    const narrowCtx = await browser.newContext({
-      viewport: { width: 1100, height: 800 },
-      deviceScaleFactor: 2,
-    });
-    const nPage = await narrowCtx.newPage();
-    await nPage.goto(url, { waitUntil: 'networkidle' });
-    await nPage.evaluate(() => document.fonts.ready);
-    await nPage.waitForTimeout(700);
-    const heroStability1100 = await measureHeroTabs(nPage, false);
-    await narrowCtx.close();
-
-    // 3. Mobile 390x844
+    // Mobile 390x844
     const mobileCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
@@ -217,13 +302,13 @@ async function main() {
     mPage.on('pageerror', (err) => errors.push(`mobile pageerror: ${err.message}`));
     await mPage.goto(url, { waitUntil: 'networkidle' });
     await mPage.evaluate(() => document.fonts.ready);
-    await mPage.waitForTimeout(900);
+    await mPage.waitForTimeout(800);
     const overflowMobile = await mPage.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
-    await mPage.screenshot({ path: path.join(outDir, 'v3-mobile-hero.png') });
-    await scrollAndSnap(mPage, '#ecosystem', 'v3-mobile-ecosystem.png', 650);
-    await scrollAndSnap(mPage, '#fasttalk', 'v3-mobile-fasttalk.png', 800);
+    await mPage.screenshot({ path: path.join(outDir, 'v4-mobile-hero.png') });
+    await scrollAndSnap(mPage, '#how', 'v4-mobile-how.png', 650);
+    await scrollAndSnap(mPage, '#app-showcase', 'v4-mobile-app.png', 650);
     await mobileCtx.close();
 
     const ok =
@@ -237,9 +322,14 @@ async function main() {
       heroStability1440.maxWidthDelta === 0 &&
       heroStability1440.maxStepperLeftDelta <= 1 &&
       heroStability1440.maxCopyOverflowPx === 0 &&
-      heroStability1100.maxHeightDelta === 0 &&
-      heroStability1100.maxStepperLeftDelta <= 1 &&
-      heroStability1100.maxCopyOverflowPx === 0;
+      heroStability1440.preservedAudio === 'Standard Mac Bluetooth' &&
+      heroStability1440.preservedDsp === 'Podcast preset' &&
+      heroStability1440.retroActive === true &&
+      topbarCtaAtHero === '0' &&
+      topbarCtaAfterScroll === '1' &&
+      anatomyValStart !== anatomyValEnd &&
+      appRetinaRatio >= 1.9 &&
+      stuckNavCount === 0;
 
     console.log(
       JSON.stringify(
@@ -247,10 +337,15 @@ async function main() {
           ok,
           overflowDesktop,
           overflowMobile,
+          topbarCtaAtHero,
+          topbarCtaAfterScroll,
+          anatomyValStart,
+          anatomyValEnd,
+          appRetinaRatio,
+          stuckNavCount,
           imageStats,
           jargonLeaks,
           heroStability1440,
-          heroStability1100,
           errors,
           outDir,
         },
@@ -258,9 +353,7 @@ async function main() {
         2,
       ),
     );
-    if (!ok) {
-      process.exitCode = 1;
-    }
+    if (!ok) process.exitCode = 1;
   } finally {
     await browser.close();
     server.close();

@@ -3,8 +3,7 @@ export type OnboardingStepId =
   | 'audio'
   | 'controls'
   | 'eink'
-  | 'recordings'
-  | 'ready';
+  | 'recordings';
 
 export type EInkPresetId =
   | 'cyberpunk-cat'
@@ -27,6 +26,7 @@ export type AnatomyLayerId =
 export interface OnboardingStageOptions {
   initialStep?: OnboardingStepId;
   onUserOrbit?: () => void;
+  onSelectDspPreset?: (preset: DspPresetId) => void;
 }
 
 export interface OnboardingStageHandle {
@@ -47,6 +47,8 @@ export interface ExplodedAnatomyHandle {
   setHighlightLayer(layer: AnatomyLayerId): void;
   /** Absolute angles in radians. Use 0 for front, about -1.1 for the separated stack, and π for rear. */
   setViewAngle(yaw: number, pitch?: number): void;
+  /** Reset back to scroll/progress-driven gallery angle seamlessly. */
+  clearViewAngle?(): void;
   seekPose(progress: number, yaw?: number): void;
   dispose(): void;
 }

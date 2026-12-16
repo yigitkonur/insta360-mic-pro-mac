@@ -6,17 +6,17 @@ import FastTalkLogo from './FastTalkLogo.astro';
 
 <section class="ft-band" id="fasttalk" aria-labelledby="ft-title">
   <div class="container">
-    <!-- Clean architectural hairline header inside the obsidian band (zero nested box bloat) -->
     <div class="ft-top">
       <a
         class="ft-sponsor-lockup"
         href={FASTTALK.url}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Sponsored by Fast Talk"
+        aria-label="Sponsored by Fast Talk — For Mac dictation, try Fast Talk"
       >
         <span class="ft-sponsor-word">Sponsored by</span>
         <FastTalkLogo height={24} />
+        <span class="ft-sponsor-hint">For dictation on Mac</span>
       </a>
 
       <a class="ft-cta" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
@@ -27,32 +27,16 @@ import FastTalkLogo from './FastTalkLogo.astro';
       </a>
     </div>
 
-    <!-- Main 2-column showcase: Left editorial serif + interactive dictation demo, Right live Codex 3D obsidian sculpture -->
     <div class="ft-hero-grid">
       <div class="ft-copy-col">
         <h2 id="ft-title" class="ft-headline">{FASTTALK.pairingHeadline}</h2>
         <p class="ft-intro">{FASTTALK.pairingIntro}</p>
 
-        <div class="ft-mode-bar" role="tablist" aria-label="Fast Talk dictation mode preview">
-          {FASTTALK.modes.map((m, idx) => (
-            <button
-              type="button"
-              role="tab"
-              class:list={['ft-mode-btn', { 'is-active': idx === 0 }]}
-              aria-selected={idx === 0 ? 'true' : 'false'}
-              data-ft-mode={m.id}
-              data-ft-index={idx}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        <div class="ft-quote-block" aria-live="polite">
-          <p class="ft-quote-text" id="ft-quote-text">{FASTTALK.modes[0].sample}</p>
+        <div class="ft-quote-block">
+          <p class="ft-quote-text" id="ft-quote-text">{FASTTALK.sampleQuote}</p>
           <div class="ft-quote-meta">
-            <span class="ft-live-dot" id="ft-quote-app">{FASTTALK.modes[0].appLabel}</span>
-            <span id="ft-quote-input">{POWERPACK.virtualMicName}</span>
+            <span class="ft-live-dot">{FASTTALK.sampleLabel}</span>
+            <span>{POWERPACK.virtualMicName}</span>
           </div>
         </div>
       </div>
@@ -69,7 +53,6 @@ import FastTalkLogo from './FastTalkLogo.astro';
       </div>
     </div>
 
-    <!-- Hairline-divided 4-column Fast Talk highlights (zero eyebrows, inline colored state dot) -->
     <ul class="ft-features" role="list">
       {FASTTALK.highlights.map((item) => (
         <li class="ft-feature-item">
@@ -84,44 +67,10 @@ import FastTalkLogo from './FastTalkLogo.astro';
   </div>
 </section>
 
-<script id="ft-modes-json" type="application/json" set:html={JSON.stringify(FASTTALK.modes)}></script>
-
 <script>
   import { mountFastTalkStage } from '../three/FastTalk3DController';
-  import type { FastTalkModeId } from '../three/types';
 
-  interface ModeItem {
-    id: FastTalkModeId;
-    label: string;
-    appLabel: string;
-    sample: string;
-  }
-
-  const modes: ModeItem[] = JSON.parse(
-    document.getElementById('ft-modes-json')?.textContent ?? '[]',
-  );
   const canvas = document.getElementById('fasttalk-3d-canvas') as HTMLCanvasElement | null;
-  const quoteEl = document.getElementById('ft-quote-text');
-  const appEl = document.getElementById('ft-quote-app');
-  const btns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ft-mode]'));
-
   const ftStage = canvas ? mountFastTalkStage(canvas) : null;
-
-  btns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.ftIndex ?? '0');
-      const item = modes[idx];
-      if (!item) return;
-      btns.forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-      if (quoteEl) quoteEl.textContent = item.sample;
-      if (appEl) appEl.textContent = item.appLabel;
-      ftStage?.setMode(item.id);
-    });
-  });
-
   (window as unknown as Record<string, unknown>).__micproFastTalk = ftStage;
 </script>

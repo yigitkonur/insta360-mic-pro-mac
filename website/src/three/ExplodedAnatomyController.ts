@@ -45,6 +45,11 @@ export function mountExplodedAnatomy(canvas: HTMLCanvasElement): ExplodedAnatomy
       orbit.aim(yaw, pitch);
       surface.live();
     },
+    clearViewAngle() {
+      customView = false;
+      orbit.reset(0, 0);
+      surface.live();
+    },
     seekPose(t, yaw = 0) {
       customView = false;
       progress = target = unit(t);

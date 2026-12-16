@@ -30,7 +30,12 @@ const navLinks = [
       {navLinks.map((item) => (
         <a href={item.href} data-nav-link={item.href.slice(1)}>{item.label}</a>
       ))}
-      <a href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      <a class="topbar-gh-link" href={POWERPACK.repoUrl} target="_blank" rel="noopener noreferrer">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+        <span>GitHub</span>
+      </a>
     </nav>
 
     <div class="topbar-actions">
@@ -39,17 +44,18 @@ const navLinks = [
         href={FASTTALK.url}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Sponsored by Fast Talk — visit fast.talk"
+        title="Sponsored by Fast Talk — recommended for wireless Mac dictation"
+        aria-label="Sponsored by Fast Talk for Mac dictation — visit fast.talk"
       >
-        <span class="topbar-sponsor-label">Sponsored by</span>
+        <span class="topbar-sponsor-label">Dictation sponsor</span>
         <FastTalkLogo height={15} />
       </a>
 
-      <a class="topbar-cta" href={POWERPACK.dmgUrl}>
-        <span>Download for Mac</span>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M3.5 8h9m-3.5-3.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+      <a class="topbar-cta" id="topbar-cta" href={POWERPACK.dmgUrl}>
+        <svg width="13" height="15" viewBox="0 0 14 17" fill="currentColor" aria-hidden="true">
+          <path d="M11.67 8.95c-.02-2.06 1.68-3.05 1.76-3.1-.96-1.4-2.45-1.59-2.98-1.61-1.26-.13-2.47.74-3.11.74-.64 0-1.63-.72-2.68-.7-1.38.02-2.65.8-3.36 2.04-1.44 2.5-.37 6.2 1.03 8.23.69.99 1.51 2.1 2.59 2.06 1.04-.04 1.43-.67 2.69-.67s1.61.67 2.71.65c1.12-.02 1.83-1.01 2.51-2.01.79-1.16 1.12-2.28 1.14-2.34-.02-.01-2.28-.87-2.3-3.29ZM9.62 2.91c.57-.69.96-1.65.85-2.61-.82.03-1.82.55-2.41 1.24-.52.6-.98 1.58-.86 2.51.92.07 1.85-.45 2.42-1.14Z" />
         </svg>
+        <span>Download for Mac</span>
       </a>
 
       <button
@@ -91,7 +97,7 @@ const navLinks = [
     <div class="mobile-sheet-foot">
       <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download for Mac ({POWERPACK.dmgSizeLabel})</a>
       <a class="mobile-sheet-sponsor" href={FASTTALK.url} target="_blank" rel="noopener noreferrer">
-        <span>Sponsored by</span>
+        <span>For dictation · Sponsored by</span>
         <FastTalkLogo height={16} />
       </a>
     </div>
@@ -104,6 +110,7 @@ const navLinks = [
   const closeBtn = document.getElementById('mobile-menu-close');
   const sheet = document.getElementById('mobile-menu-sheet');
   const navAnchors = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-nav-link]'));
+  const heroPrimaryCta = document.getElementById('hero-primary-download');
 
   function setSheet(open: boolean) {
     if (!sheet || !toggleBtn) return;
@@ -127,8 +134,22 @@ const navLinks = [
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
 
-  const sections = navAnchors
-    .map((a) => document.getElementById(a.dataset.navLink || ''))
+  // Only reveal the sticky Topbar Download CTA once the Hero Download CTA scrolls out of view
+  if (heroPrimaryCta) {
+    document.body.classList.add('has-hero-cta-visible');
+    const ctaObserver = new IntersectionObserver(
+      ([entry]) => {
+        document.body.classList.toggle('has-hero-cta-visible', entry.isIntersecting);
+      },
+      { threshold: 0.15 },
+    );
+    ctaObserver.observe(heroPrimaryCta);
+  }
+
+  // Track Hero as well as nav sections so scrolling back up clears active section pill cleanly
+  const trackedIds = ['onboarding', ...navAnchors.map((a) => a.dataset.navLink || '')];
+  const sections = trackedIds
+    .map((id) => document.getElementById(id))
     .filter((el): el is HTMLElement => Boolean(el));
 
   if (sections.length) {

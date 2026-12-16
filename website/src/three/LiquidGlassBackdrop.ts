@@ -10,7 +10,6 @@ const accents: Record<OnboardingStepId, string> = {
   controls: '#e3cafb',
   eink: '#f2d5e7',
   recordings: '#c5e9de',
-  ready: '#d4f0e5',
 };
 type Knot = [number, number, number];
 
