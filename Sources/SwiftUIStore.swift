@@ -506,6 +506,7 @@ final class MicProStore {
     var selectedSection: StudioSection = .overview
     var studioOpenRequestToken: UInt64 = 0
     var settingsOpenRequestToken: UInt64 = 0
+    let updater = AppUpdater()
 
     // Connection & Hardware Status
     var configured = DeviceConfig.target != nil

@@ -46,5 +46,36 @@ const ogImage = Astro.site
   </head>
   <body id="top">
     <slot />
+    <script is:inline>
+      (function () {
+        if (typeof fetch !== 'function') return;
+        fetch('/api/latest-release', { headers: { Accept: 'application/json' } })
+          .then(function (r) {
+            return r.ok ? r.json() : null;
+          })
+          .then(function (meta) {
+            if (!meta || typeof meta !== 'object') return;
+            if (typeof meta.version === 'string' && meta.version) {
+              document.querySelectorAll('[data-release-version]').forEach(function (el) {
+                el.textContent = 'v' + meta.version;
+              });
+            }
+            if (typeof meta.dmgSizeLabel === 'string' && meta.dmgSizeLabel) {
+              document.querySelectorAll('[data-release-size]').forEach(function (el) {
+                el.textContent = meta.dmgSizeLabel;
+              });
+            }
+            if (
+              typeof meta.releaseNotesUrl === 'string' &&
+              meta.releaseNotesUrl.indexOf('https://github.com/yigitkonur/insta360-mic-pro-mac/releases/') === 0
+            ) {
+              document.querySelectorAll('[data-release-notes-link]').forEach(function (el) {
+                el.setAttribute('href', meta.releaseNotesUrl);
+              });
+            }
+          })
+          .catch(function () {});
+      })();
+    </script>
   </body>
 </html>

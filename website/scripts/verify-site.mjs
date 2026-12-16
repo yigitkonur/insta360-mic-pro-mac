@@ -42,6 +42,26 @@ function startStaticServer(dir) {
     const server = http.createServer(async (req, res) => {
       try {
         const urlPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+        if (urlPath === '/api/latest-release') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(
+            JSON.stringify({
+              version: '1.1.0',
+              tag: 'v1.1.0',
+              dmgUrl:
+                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.1.0/Mic-Pro-Powerpack-v1.1.0.dmg',
+              dmgFilename: 'Mic-Pro-Powerpack-v1.1.0.dmg',
+              dmgSizeBytes: 5400000,
+              dmgSizeLabel: '5.4 MB',
+              releaseNotesUrl:
+                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/tag/v1.1.0',
+              appcastUrl: 'https://insta360micpro.com/appcast.xml',
+              publishedAt: '2026-12-17T00:00:00Z',
+              source: 'mock-local',
+            }),
+          );
+          return;
+        }
         let rel = decodeURIComponent(urlPath);
         if (rel.endsWith('/')) rel += 'index.html';
         const fullPath = path.resolve(dir, `.${rel}`);
@@ -213,6 +233,31 @@ async function main() {
       return btn ? getComputedStyle(btn).opacity : null;
     });
 
+    const navArchitecture = await page.evaluate(() => {
+      const rulerTicks = document.querySelectorAll('.ruler-ticks i').length;
+      const rulerMajors = document.querySelectorAll('.ruler-ticks i.is-major').length;
+      const storyScrubbers = document.querySelectorAll('.story-scrubber').length;
+      const legacyAnatomyPills = document.querySelectorAll('.anatomy-view-pills').length;
+      const downloadLinks = Array.from(document.querySelectorAll('[data-release-dmg-link]')).map((a) =>
+        a.getAttribute('href'),
+      );
+      const staleVersionLinks = Array.from(document.querySelectorAll('a[href]'))
+        .map((a) => a.getAttribute('href') || '')
+        .filter((href) => /v1\.0\.[01]/.test(href));
+      const stepper = document.querySelector('.onboard-stepper.is-ruler-stops');
+      const stepperClipDesktop = stepper ? Math.max(0, Math.round(stepper.scrollWidth - stepper.clientWidth)) : 999;
+      return {
+        rulerTicks,
+        rulerMajors,
+        storyScrubbers,
+        legacyAnatomyPills,
+        downloadLinksCount: downloadLinks.length,
+        allDownloadDynamic: downloadLinks.length >= 4 && downloadLinks.every((h) => h === '/download'),
+        staleVersionLinks,
+        stepperClipDesktop,
+      };
+    });
+
     const heroStability1440 = await measureHeroTabs(page, true);
 
     const jargonLeaks = await page.evaluate((banned) => {
@@ -303,8 +348,13 @@ async function main() {
     const overflowMobile = await mPage.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
+    const stepperClipMobile = await mPage.evaluate(() => {
+      const stepper = document.querySelector('.onboard-stepper.is-ruler-stops');
+      return stepper ? Math.max(0, Math.round(stepper.scrollWidth - stepper.clientWidth)) : 999;
+    });
     await mPage.screenshot({ path: path.join(outDir, 'v4-mobile-hero.png') });
     await scrollAndSnap(mPage, '#how', 'v4-mobile-how.png', 650);
+    await scrollAndSnap(mPage, '#anatomy', 'v4-mobile-anatomy.png', 650);
     await scrollAndSnap(mPage, '#app-showcase', 'v4-mobile-app.png', 650);
     await mobileCtx.close();
 
@@ -312,6 +362,14 @@ async function main() {
       errors.length === 0 &&
       overflowDesktop <= 0 &&
       overflowMobile <= 0 &&
+      navArchitecture.rulerTicks === 25 &&
+      navArchitecture.rulerMajors === 5 &&
+      navArchitecture.storyScrubbers === 4 &&
+      navArchitecture.legacyAnatomyPills === 0 &&
+      navArchitecture.allDownloadDynamic === true &&
+      navArchitecture.staleVersionLinks.length === 0 &&
+      navArchitecture.stepperClipDesktop === 0 &&
+      stepperClipMobile === 0 &&
       imageStats.broken.length === 0 &&
       imageStats.logosLoaded >= 16 &&
       jargonLeaks.length === 0 &&
@@ -334,6 +392,8 @@ async function main() {
           ok,
           overflowDesktop,
           overflowMobile,
+          stepperClipMobile,
+          navArchitecture,
           topbarCtaAtHero,
           topbarCtaAfterScroll,
           anatomyValStart,

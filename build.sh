@@ -22,7 +22,21 @@ if [[ -f "Resources/AppIcon.icns" ]]; then
   cp "Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
 
+SPARKLE_DIR="${MICPRO_SPARKLE_DIR:-build/vendor/sparkle-2.11.0}"
+SPARKLE_FEED_URL="${MICPRO_SPARKLE_FEED_URL:-https://insta360micpro.com/appcast.xml}"
+SPARKLE_PUBLIC_KEY="${MICPRO_SPARKLE_PUBLIC_KEY:-1DHllYv4K44JJ4ylQkF1nVfFZmIgan3z55rh6lhsYzw=}"
+HAS_SPARKLE=0
+if [[ -d "${SPARKLE_DIR}/Sparkle.framework" ]]; then
+  HAS_SPARKLE=1
+elif [[ "${MICPRO_REQUIRE_SPARKLE:-0}" == "1" ]]; then
+  echo "error: Sparkle.framework not found at ${SPARKLE_DIR} (run scripts/fetch-sparkle.sh first)" >&2
+  exit 1
+fi
+
 SWIFT_EXTRA_ARGS=(-target "${ARCH}-apple-macos${MIN_MACOS}")
+if [[ "$HAS_SPARKLE" == "1" ]]; then
+  SWIFT_EXTRA_ARGS+=(-F "$SPARKLE_DIR" -framework Sparkle -Xlinker -rpath -Xlinker "@executable_path/../Frameworks")
+fi
 for p in \
   "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins" \
   "$(xcode-select -p 2>/dev/null)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; do
@@ -86,6 +100,19 @@ else
   echo "warning: liblc3.dylib not found; 48 kHz LC3 decoding will look for Homebrew liblc3 at runtime" >&2
 fi
 
+if [[ "$HAS_SPARKLE" == "1" ]]; then
+  ditto "${SPARKLE_DIR}/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+  echo "Bundled Sparkle.framework from ${SPARKLE_DIR}"
+fi
+
+SPARKLE_PLIST_BLOCK=""
+if [[ "$HAS_SPARKLE" == "1" ]]; then
+  SPARKLE_PLIST_BLOCK="<key>SUFeedURL</key><string>${SPARKLE_FEED_URL}</string>
+<key>SUPublicEDKey</key><string>${SPARKLE_PUBLIC_KEY}</string>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUScheduledCheckInterval</key><integer>86400</integer>"
+fi
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -105,17 +132,32 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>NSBluetoothAlwaysUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry, adjust live TX settings, stream 48 kHz LC3 audio, download recordings, and update the 6-color E-Ink display.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry and control transmitter settings.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Mic Pro Powerpack uses macOS Core Audio Taps to expose the 48 kHz wireless microphone stream as a native virtual microphone for Zoom, Google Meet, Chrome, Discord, and OBS.</string>
+${SPARKLE_PLIST_BLOCK}
 </dict></plist>
 PLIST
 
 # Strip Finder metadata / extended attributes before code signing so strict/notary verification never trips.
 xattr -cr "$APP_BUNDLE" 2>/dev/null || true
 
+sign_sparkle_nested() {
+  local sign_id="$1"
+  shift
+  local sparkle_fw="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+  [[ -d "$sparkle_fw" ]] || return 0
+  local vdir="$sparkle_fw/Versions/B"
+  codesign --force "$@" --sign "$sign_id" "$vdir/XPCServices/Installer.xpc"
+  codesign --force "$@" --sign "$sign_id" "$vdir/XPCServices/Downloader.xpc"
+  codesign --force "$@" --sign "$sign_id" "$vdir/Autoupdate"
+  codesign --force "$@" --sign "$sign_id" "$vdir/Updater.app"
+  codesign --force "$@" --sign "$sign_id" "$sparkle_fw"
+}
+
 if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
   KEYCHAIN_ARGS=()
   if [[ -n "${MICPRO_KEYCHAIN:-}" ]]; then
     KEYCHAIN_ARGS=(--keychain "$MICPRO_KEYCHAIN")
   fi
+  sign_sparkle_nested "$MICPRO_SIGN_IDENTITY" --options runtime --timestamp "${KEYCHAIN_ARGS[@]}"
   if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
     codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
       --sign "$MICPRO_SIGN_IDENTITY" \
@@ -130,7 +172,14 @@ if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
     --sign "$MICPRO_SIGN_IDENTITY" \
     "$APP_BUNDLE"
   codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+  if [[ -d "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework" ]]; then
+    sparkle_vdir="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework/Versions/B"
+    for member in "$sparkle_vdir/XPCServices/Installer.xpc" "$sparkle_vdir/XPCServices/Downloader.xpc" "$sparkle_vdir/Autoupdate" "$sparkle_vdir/Updater.app" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"; do
+      codesign --verify --deep --strict "$member"
+    done
+  fi
 elif [[ "${MICPRO_ADHOC:-0}" == "1" || ! -f ".signing/MicPro.keychain-db" ]]; then
+  sign_sparkle_nested - --timestamp=none
   if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
     codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
   fi

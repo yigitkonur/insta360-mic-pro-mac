@@ -25,7 +25,8 @@ mkdir -p "$DIST_DIR"
 rm -f "$ZIP_PATH" "$DMG_PATH" "${DIST_DIR}/SHA256SUMS.txt"
 
 echo "==> 1/6 Building & Developer-ID signing Mic Pro Powerpack.app (v${VERSION})..."
-MICPRO_REQUIRE_LIBLC3=1 ./build.sh
+./scripts/fetch-sparkle.sh
+MICPRO_REQUIRE_LIBLC3=1 MICPRO_REQUIRE_SPARKLE=1 ./build.sh
 
 echo "==> 2/6 Archiving .app for Apple Notary submission..."
 ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"

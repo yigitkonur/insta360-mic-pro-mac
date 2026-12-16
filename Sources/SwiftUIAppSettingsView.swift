@@ -52,6 +52,43 @@ struct MicProAppSettingsView: View {
                 Toggle("Auto-Play Finished 48 kHz Clips", isOn: $store.autoPlayTestClip)
             }
 
+            Section("Software Updates") {
+                LabeledContent("Version") {
+                    Text("v\(AppVersion.version) (build \(AppVersion.build))")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                if store.updater.available {
+                    Toggle("Automatically Check for Updates", isOn: Binding(
+                        get: { store.updater.automaticallyChecksForUpdates },
+                        set: { store.updater.automaticallyChecksForUpdates = $0 }
+                    ))
+                    Toggle("Automatically Download Updates", isOn: Binding(
+                        get: { store.updater.automaticallyDownloadsUpdates },
+                        set: { store.updater.automaticallyDownloadsUpdates = $0 }
+                    ))
+                } else if let note = store.updater.statusNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack {
+                    Button("Check for Updates…") {
+                        store.updater.checkForUpdates()
+                    }
+                    .disabled(store.updater.available && !store.updater.canCheckForUpdates)
+
+                    Spacer()
+
+                    Button("Release Notes…") {
+                        store.updater.openReleaseNotes()
+                    }
+                    .buttonStyle(.link)
+                }
+            }
+
             Section("Keyboard Shortcut") {
                 Picker("Open Mic Pro Powerpack", selection: Binding(
                     get: { store.panelShortcutSelection },

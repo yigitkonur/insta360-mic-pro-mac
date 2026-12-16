@@ -122,14 +122,34 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
             defer { try? handle.close() }; _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data(line.utf8))
         } else { try? Data(line.utf8).write(to: logURL) }
     }
+    private func wasLaunchedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventID == kAEOpenApplication,
+              let prop = event.paramDescriptor(forKeyword: keyAEPropData) else {
+            return false
+        }
+        return prop.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         installCleanExitSignalHandlers()
         for name in ["logs","backups","recordings"] {try? FileManager.default.createDirectory(at:DeviceConfig.dataDirectory.appendingPathComponent(name),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])}
         SystemBattery.bootstrapPairedTargetIfNeeded()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.studioStore.updater.onSessionFinished = { [weak self] in
+                self?.restoreAccessoryPolicyIfNoNormalWindows()
+            }
+            self.studioStore.updater.start()
+        }
         panelShortcut=PanelShortcut();panelShortcut?.onToggle = { [weak self] in self?.toggleControlPanel() }
         if let error=panelShortcut?.error { log(error) }
         DispatchQueue.main.async { [weak self] in guard let self=self else{return};self.edgeDock=EdgeDock(probe:self) }
-        if SidebarPresentation.restore(pinned:UserDefaults.standard.bool(forKey:"sidebarPinned"),wasVisible:UserDefaults.standard.bool(forKey:"sidebarWasVisible")) { DispatchQueue.main.async { [weak self] in self?.showControlPanel() } }
+        let shouldShowWindowOnLaunch = !wasLaunchedAsLoginItem() ||
+            SidebarPresentation.restore(pinned:UserDefaults.standard.bool(forKey:"sidebarPinned"),wasVisible:UserDefaults.standard.bool(forKey:"sidebarWasVisible"))
+        if shouldShowWindowOnLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.showControlPanel() }
+        }
         refreshBatteryDisplay()
         systemBatteryTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshBatteryDisplay() }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 540), styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
@@ -613,6 +633,12 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Task { @MainActor [weak self] in
+            self?.studioStore.requestOpenStudio(section: nil)
+        }
+        return true
+    }
     @MainActor
     func studioWindowDidAppear() {
         studioWindowVisible = true

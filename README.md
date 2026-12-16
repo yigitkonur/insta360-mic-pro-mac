@@ -14,7 +14,7 @@ ditch the usb-c receiver dongle. ditch muddy 16 khz bluetooth voice. ditch black
 [![release](https://img.shields.io/github/v/release/yigitkonur/insta360-mic-pro-mac?style=flat-square&color=16834b&label=download)](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)
 [![license: mit](https://img.shields.io/badge/license-mit-f59e0b?style=flat-square)](LICENSE)
 
-[**visit insta360micpro.com**](https://insta360micpro.com) · [**download for mac (v1.0.1)**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.0.1/Mic-Pro-Powerpack-v1.0.1.dmg) · [visual artifacts](#visual-artifacts) · [install in 10 seconds](#install-in-10-seconds) · [sponsored by fast talk](https://fast.talk)
+[**visit insta360micpro.com**](https://insta360micpro.com) · [**download latest for mac**](https://insta360micpro.com/download) · [visual artifacts](#visual-artifacts) · [install in 10 seconds](#install-in-10-seconds) · [sponsored by fast talk](https://fast.talk)
 
 <br />
 
@@ -47,7 +47,7 @@ out of the box, pairing an insta360 mic pro straight to your mac over bluetooth 
 | **live tx dsp settings** | none (grab your phone) | **all 18 live settings** — mute, rec, gain, nr, voice tone, pickup pattern, 32-bit float, low-cut, led, haptics |
 | **6-color e-ink screen** | frozen unless you use the mobile app | **live on-device sync + photo / badge / qr composer + ai prompt-to-e-ink art** with auto backup & restore |
 | **onboard recordings** | plug in usb-c cable | **browse & pull recordings over bluetooth only** (including fw 2.2.0.4+ ble wav→ogg transcode) |
-| **setup & gatekeeper** | — | **apple notarized `.dmg`**, `liblc3.dylib` bundled inside, auto-detects your paired tx on launch |
+| **setup, gatekeeper & updates** | — | **apple notarized `.dmg`**, `liblc3.dylib` bundled inside, **sparkle 2 auto-updates** with ed25519 signing & release notes |
 
 ---
 
@@ -160,8 +160,8 @@ all macos app demos, screenshots, and interactive 3d website visuals live right 
 
 ### option 1: grab the `.dmg` (recommended)
 
-1. head to [**insta360micpro.com/download**](https://insta360micpro.com/download) (or [**releases → latest**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)) and grab `Mic-Pro-Powerpack-v1.0.1.dmg` (apple developer id signed &amp; notarized).
-2. drag **`Mic Pro Powerpack.app`** into `/Applications` and launch it.
+1. head to [**insta360micpro.com/download**](https://insta360micpro.com/download) (or [**releases → latest**](https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest)) and grab the latest `Mic-Pro-Powerpack-v*.dmg` (apple developer id signed &amp; notarized).
+2. drag **`Mic Pro Powerpack.app`** into `/Applications` and launch it — the studio window opens right up, and built-in **sparkle 2 auto-updates** keep you current with release notes (check manually anytime via **Mic Pro Powerpack → Check for Updates…** or **Settings → General**).
 3. make sure your `Insta360 Mic Pro TX` is paired in **system settings → bluetooth** — powerpack auto-detects it on first launch (no terminal config needed when you have one paired mic!).
 4. when you want live settings / e-ink / recordings for the first time, single-press the physical power button on your mic to authorize mac control.
 
@@ -237,6 +237,7 @@ massive love to the shoulders this powerpack stands on:
 - **[george-wyy/mic-pro-mac](https://github.com/george-wyy/mic-pro-mac)** (mit license) — the original open-source macos client foundation: rfcomm port 10 control, battery telemetry, guarded wallpaper backup/upload/restore state machines, recording transfer protocol, and local agent bridge.
 - **[yigitkonur/reverse-engineering-insta360-mic](https://github.com/yigitkonur/reverse-engineering-insta360-mic)** — clean-room protocol research for `FE EF` framing, all 18 tx attributes, 6-color e-ink packing, and rfcomm port 12 48 khz lc3 audio decoding.
 - **[google/liblc3](https://github.com/google/liblc3)** (apache-2.0) — the rock-solid lc3 audio decoder bundled inside the app.
+- **[sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle)** (mit license) — native macos auto-updater verifying ed25519-signed release archives with in-app release notes.
 
 mit licensed — see [LICENSE](LICENSE) and [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
 

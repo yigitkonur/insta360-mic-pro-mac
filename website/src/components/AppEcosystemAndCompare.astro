@@ -21,7 +21,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
         inside Fast&nbsp;Talk, Zoom, Google Meet, OBS, Discord, or Slack — with nothing extra to&nbsp;install.
       </p>
       <div class="ink-actions">
-        <a class="ink-btn is-primary" href={POWERPACK.dmgUrl}>Download for Mac</a>
+        <a class="ink-btn is-primary" href={POWERPACK.dmgUrl} data-release-dmg-link>Download for Mac</a>
         <a class="ink-btn" href="#fasttalk">See Fast Talk dictation</a>
       </div>
     </div>
@@ -166,6 +166,17 @@ import FastTalkLogo from './FastTalkLogo.astro';
       </div>
 
       <div class="app-stage-shell" id="showcase-tabpanel" role="tabpanel" aria-labelledby="screen-tab-hd-audio">
+        <div class="story-header app-story-head">
+          <div class="story-meta">
+            <span class="story-fraction tabular" id="showcase-fraction">01 / 05</span>
+            <span class="story-name" id="showcase-chapter-name">{APP_SCREENS[0].label}</span>
+          </div>
+          <div class="story-arrows">
+            <button type="button" class="story-arrow-btn" id="showcase-prev" aria-label="Previous Mac app screen">‹</button>
+            <button type="button" class="story-arrow-btn" id="showcase-next" aria-label="Next Mac app screen">›</button>
+          </div>
+        </div>
+
         <div class="app-stage-frame">
           <img
             id="showcase-img"
@@ -180,12 +191,27 @@ import FastTalkLogo from './FastTalkLogo.astro';
         </div>
         <div class="app-stage-foot">
           <p class="app-stage-caption" id="showcase-caption">{APP_SCREENS[0].caption}</p>
-          <a class="feat-link" href={POWERPACK.dmgUrl}>
+          <a class="feat-link" href={POWERPACK.dmgUrl} data-release-dmg-link>
             <span>Download for Mac</span>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M5 11 11 5M6 5h5v5" />
             </svg>
           </a>
+        </div>
+
+        <div class="story-scrubber is-cols-5 app-scrubber" role="tablist" aria-label="Mac app screen chapters">
+          {APP_SCREENS.map((screen, idx) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={['story-seg', { 'is-active': idx === 0 }]}
+              aria-selected={idx === 0 ? 'true' : 'false'}
+              data-showcase-seg={idx}
+            >
+              <span class="story-seg-track"><i class="story-seg-fill" aria-hidden="true"></i></span>
+              <span class="story-seg-label">{screen.label}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>
@@ -210,6 +236,10 @@ import FastTalkLogo from './FastTalkLogo.astro';
   const caption = document.getElementById('showcase-caption');
   const panel = document.getElementById('showcase-tabpanel');
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-screen-index]'));
+  const segs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-showcase-seg]'));
+  const fracEl = document.getElementById('showcase-fraction');
+  const chapEl = document.getElementById('showcase-chapter-name');
+  let activeScreenIdx = 0;
 
   if (typeof window !== 'undefined') {
     const preload = () => {
@@ -229,6 +259,7 @@ import FastTalkLogo from './FastTalkLogo.astro';
     const nextIdx = (idx + screens.length) % screens.length;
     const item = screens[nextIdx];
     if (!item || !img || !caption) return;
+    activeScreenIdx = nextIdx;
     tabs.forEach((t, i) => {
       const active = i === nextIdx;
       t.classList.toggle('is-active', active);
@@ -236,6 +267,13 @@ import FastTalkLogo from './FastTalkLogo.astro';
       t.tabIndex = active ? 0 : -1;
       if (active && focus) t.focus();
     });
+    segs.forEach((s, i) => {
+      const active = i === nextIdx;
+      s.classList.toggle('is-active', active);
+      s.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (fracEl) fracEl.textContent = `0${nextIdx + 1} / 0${screens.length}`;
+    if (chapEl) chapEl.textContent = item.label;
     if (panel) panel.setAttribute('aria-labelledby', `screen-tab-${item.id}`);
     img.src = item.image;
     img.alt = item.label;
@@ -261,4 +299,12 @@ import FastTalkLogo from './FastTalkLogo.astro';
       }
     });
   });
+
+  segs.forEach((seg) => {
+    seg.addEventListener('click', () => {
+      selectScreen(Number(seg.dataset.showcaseSeg ?? '0'));
+    });
+  });
+  document.getElementById('showcase-prev')?.addEventListener('click', () => selectScreen(activeScreenIdx - 1));
+  document.getElementById('showcase-next')?.addEventListener('click', () => selectScreen(activeScreenIdx + 1));
 </script>

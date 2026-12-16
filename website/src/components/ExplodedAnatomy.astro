@@ -1,5 +1,7 @@
 ---
 import { ANATOMY_LAYERS } from '../data/powerpack';
+
+const ANATOMY_SHORT = ['Color screen', 'Mic array', 'Bluetooth core', 'Magnetic back'];
 ---
 
 <section class="anatomy-band" id="anatomy" aria-labelledby="anatomy-title">
@@ -16,11 +18,15 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
     <div class="anatomy-grid">
       <div class="anatomy-stage-col">
         <div class="anatomy-canvas-frame">
-          <div class="anatomy-stage-bar">
-            <div class="anatomy-view-pills" role="group" aria-label="3D mic camera angles">
-              <button type="button" class="anatomy-view-pill" data-anatomy-view="front">Assembled</button>
-              <button type="button" class="anatomy-view-pill is-active" data-anatomy-view="split">Exploded</button>
-              <button type="button" class="anatomy-view-pill" data-anatomy-view="back">Back</button>
+          <div class="story-header anatomy-story-head">
+            <div class="story-meta">
+              <span class="story-fraction tabular" id="anatomy-fraction">02 / 04</span>
+              <span class="story-name" id="anatomy-chapter-name">{ANATOMY_SHORT[1]}</span>
+            </div>
+            <div class="anatomy-angle-links" role="group" aria-label="3D mic camera angles">
+              <button type="button" class="anatomy-angle-link" data-anatomy-view="front">Assembled</button>
+              <button type="button" class="anatomy-angle-link is-active" data-anatomy-view="split">Exploded</button>
+              <button type="button" class="anatomy-angle-link" data-anatomy-view="back">Back</button>
             </div>
           </div>
 
@@ -30,18 +36,35 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
             aria-label="Interactive exploded 3D view of Insta360 Mic Pro"
           ></canvas>
 
-          <label class="anatomy-slider-bar" for="anatomy-explode-range">
-            <span>Explode view</span>
-            <input
-              id="anatomy-explode-range"
-              type="range"
-              min="0"
-              max="100"
-              value="52"
-              aria-label="Exploded view separation"
-            />
-            <span class="anatomy-slider-val tabular" id="anatomy-explode-val">52%</span>
-          </label>
+          <div class="anatomy-bottom-dock">
+            <label class="anatomy-slider-bar" for="anatomy-explode-range">
+              <span>Explode view</span>
+              <input
+                id="anatomy-explode-range"
+                type="range"
+                min="0"
+                max="100"
+                value="52"
+                aria-label="Exploded view separation"
+              />
+              <span class="anatomy-slider-val tabular" id="anatomy-explode-val">52%</span>
+            </label>
+
+            <div class="story-scrubber is-cols-4 anatomy-scrubber" role="tablist" aria-label="Hardware layers">
+              {ANATOMY_LAYERS.map((item, idx) => (
+                <button
+                  type="button"
+                  role="tab"
+                  class:list={['story-seg', { 'is-active': idx === 1 }]}
+                  aria-selected={idx === 1 ? 'true' : 'false'}
+                  data-anatomy-seg={idx}
+                >
+                  <span class="story-seg-track"><i class="story-seg-fill" aria-hidden="true"></i></span>
+                  <span class="story-seg-label">{ANATOMY_SHORT[idx] ?? item.title}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -78,6 +101,10 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
   const rangeVal = document.getElementById('anatomy-explode-val');
   const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-layer]'));
   const viewPills = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-view]'));
+  const anatomySegs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-anatomy-seg]'));
+  const anatomyFrac = document.getElementById('anatomy-fraction');
+  const anatomyChapter = document.getElementById('anatomy-chapter-name');
+  const shortNames = ['Color screen', 'Mic array', 'Bluetooth core', 'Magnetic back'];
 
   const anatomy = canvas ? mountExplodedAnatomy(canvas) : null;
   anatomy?.setProgress(0.52);
@@ -105,6 +132,13 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
       r.classList.toggle('is-active', active);
       r.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    anatomySegs.forEach((s, i) => {
+      const active = i === index;
+      s.classList.toggle('is-active', active);
+      s.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (anatomyFrac) anatomyFrac.textContent = `0${index + 1} / 0${rows.length}`;
+    if (anatomyChapter) anatomyChapter.textContent = shortNames[index] ?? '';
   }
 
   function syncFromScroll() {
@@ -170,18 +204,26 @@ import { ANATOMY_LAYERS } from '../data/powerpack';
     });
   });
 
+  function selectLayer(idx: number) {
+    const row = rows[idx];
+    if (!row) return;
+    manualOverride = true;
+    highlightRow(idx);
+    const layer = (row.dataset.anatomyLayer ?? 'all') as AnatomyLayerId;
+    const focus = Number(row.dataset.anatomyExplode ?? '0.55');
+    const yaw = Number(row.dataset.anatomyYaw ?? '-0.85');
+    setExplodeUI(focus);
+    anatomy?.setHighlightLayer(layer);
+    anatomy?.setViewAngle(yaw, yaw > 2 ? 0.24 : 0.16);
+    setViewPillActive(yaw > 2 ? 'back' : focus < 0.25 ? 'front' : 'split');
+  }
+
   rows.forEach((row, idx) => {
-    row.addEventListener('click', () => {
-      manualOverride = true;
-      highlightRow(idx);
-      const layer = (row.dataset.anatomyLayer ?? 'all') as AnatomyLayerId;
-      const focus = Number(row.dataset.anatomyExplode ?? '0.55');
-      const yaw = Number(row.dataset.anatomyYaw ?? '-0.85');
-      setExplodeUI(focus);
-      anatomy?.setHighlightLayer(layer);
-      anatomy?.setViewAngle(yaw, yaw > 2 ? 0.24 : 0.16);
-      setViewPillActive(yaw > 2 ? 'back' : focus < 0.25 ? 'front' : 'split');
-    });
+    row.addEventListener('click', () => selectLayer(idx));
+  });
+
+  anatomySegs.forEach((seg, idx) => {
+    seg.addEventListener('click', () => selectLayer(idx));
   });
 
   (window as unknown as Record<string, unknown>).__micproAnatomy = anatomy;

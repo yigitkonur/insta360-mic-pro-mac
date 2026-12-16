@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "micpro-powerpack",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-11-30",
   "workers_dev": true,
   "routes": [
@@ -15,7 +16,14 @@
   ],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    "run_worker_first": [
+      "/download",
+      "/appcast.xml",
+      "/api/latest-release",
+      "/releases"
+    ]
   }
 }

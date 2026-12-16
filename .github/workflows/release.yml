@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install liblc3
         run: brew install liblc3
@@ -35,7 +37,11 @@ jobs:
       - name: Run offline test suites
         run: |
           python3 scripts/test-public.py
+          python3 scripts/generate-appcast.py --self-test
           node --test workers/eink-ai-proxy/test/worker.test.mjs
+
+      - name: Fetch verified Sparkle 2.11.0 framework & signing tools
+        run: ./scripts/fetch-sparkle.sh
 
       - name: Resolve version and signing availability
         id: meta
@@ -46,6 +52,7 @@ jobs:
           HAS_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
           HAS_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
           HAS_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 != '' }}
+          HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_EDKEY != '' }}
         run: |
           VERSION=$(tr -d '[:space:]' < VERSION)
           TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
@@ -54,12 +61,12 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          if [[ "$HAS_CERT" == "true" && "$HAS_PASS" == "true" && "$HAS_ID" == "true" && "$HAS_KEY_ID" == "true" && "$HAS_ISSUER" == "true" && "$HAS_KEY_P8" == "true" ]]; then
+          if [[ "$HAS_CERT" == "true" && "$HAS_PASS" == "true" && "$HAS_ID" == "true" && "$HAS_KEY_ID" == "true" && "$HAS_ISSUER" == "true" && "$HAS_KEY_P8" == "true" && "$HAS_SPARKLE_KEY" == "true" ]]; then
             echo "notarize=true" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.allow_unsigned }}" == "true" ]]; then
             echo "notarize=false" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Signing/Notarization secrets are incomplete (cert=$HAS_CERT, pass=$HAS_PASS, id=$HAS_ID, keyId=$HAS_KEY_ID, issuer=$HAS_ISSUER, keyP8=$HAS_KEY_P8). Refusing to publish an unsigned Gatekeeper-rejected release." >&2
+            echo "::error::Signing/Notarization/Sparkle secrets are incomplete (cert=$HAS_CERT, pass=$HAS_PASS, id=$HAS_ID, keyId=$HAS_KEY_ID, issuer=$HAS_ISSUER, keyP8=$HAS_KEY_P8, sparkleKey=$HAS_SPARKLE_KEY). Refusing to publish an unsigned release." >&2
             exit 1
           fi
 
@@ -100,6 +107,16 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: ./scripts/notarize-release.sh
 
+      - name: Sign Sparkle archive & generate appcast.xml + release-meta.json
+        if: steps.meta.outputs.notarize == 'true'
+        env:
+          SPARKLE_PRIVATE_EDKEY: ${{ secrets.SPARKLE_PRIVATE_EDKEY }}
+        run: |
+          python3 scripts/generate-appcast.py --tag "${{ steps.meta.outputs.tag }}"
+          test -f dist/appcast.xml
+          test -f dist/release-meta.json
+          test -f dist/RELEASE_NOTES.md
+
       - name: Build ad-hoc preview DMG + ZIP (fallback when secrets absent)
         if: steps.meta.outputs.notarize != 'true'
         env:
@@ -131,20 +148,10 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Mic Pro Powerpack ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
-          body: |
-            ### mic pro powerpack ${{ steps.meta.outputs.tag }}
-
-            apple developer id signed & notarized macos app for insta360 mic pro — zero receiver dongle, zero blackhole driver, zero homebrew required.
-
-            - **bundled 48 khz lc3 hd audio** (`liblc3.dylib` included inside the app bundle)
-            - **native core audio tap virtual mic** (`Insta360 Mic Pro 48 kHz HD` in zoom, meet, discord, obs, chrome)
-            - **6-color spectra e-ink studio** (auto-sync on-device display, photo/badge/qr composer, ai art generator)
-            - **all 18 live tx settings** + optimistic instant mute/rec/gain/nr controls
-            - **bluetooth-only onboard recordings** (including fw 2.2.0.4+ ble gatt wav→ogg transcode)
-
-            > grab `Mic-Pro-Powerpack-v${{ steps.meta.outputs.version }}.dmg`, drag **Mic Pro Powerpack.app** into `/Applications`, and launch.
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/Mic-Pro-Powerpack-v*.dmg
             dist/Mic-Pro-Powerpack-v*.zip
+            dist/appcast.xml
+            dist/release-meta.json
             dist/SHA256SUMS.txt

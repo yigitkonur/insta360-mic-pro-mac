@@ -1,6 +1,6 @@
 export const POWERPACK = {
   name: 'Mic Pro Powerpack',
-  version: '1.0.1',
+  version: '1.1.0',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
     'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear wireless voice, live controls, custom collar screen art, and cable-free recordings.',
@@ -9,10 +9,9 @@ export const POWERPACK = {
   siteUrl: 'https://insta360micpro.com',
   repoUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac',
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
-  releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/tag/v1.0.1',
-  dmgUrl:
-    'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.0.1/Mic-Pro-Powerpack-v1.0.1.dmg',
-  dmgSizeLabel: '3.9 MB',
+  releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
+  dmgUrl: '/download',
+  dmgSizeLabel: '5.4 MB',
   requirements: 'macOS 15+ · Apple Silicon',
   virtualMicName: 'Insta360 Mic Pro 48 kHz HD',
 } as const;
@@ -384,7 +383,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'How do I install Mic Pro Powerpack?',
-    a: 'Download the Mac disk image, drag Mic Pro Powerpack into your Applications folder, and open it. Every release is signed with an Apple Developer ID and checked by Apple so it launches cleanly with zero security warnings.',
+    a: 'Download the Mac disk image, drag Mic Pro Powerpack into your Applications folder, and open it. Every release is signed with an Apple Developer ID, checked by Apple for clean launches, and checks for future updates automatically with built-in release notes.',
   },
   {
     q: 'Which Macs does it work on?',
@@ -392,7 +391,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Does it send my voice or recordings over the internet?',
-    a: 'Never. Everything runs locally on your Mac. The only time the app touches the network is if you choose to generate new screen artwork from a text prompt in Screen Studio.',
+    a: 'Never. Everything runs locally on your Mac. The app only touches the network to check for signed app updates (which you can turn off in Settings) or if you choose to generate new screen artwork from a text prompt in Screen Studio.',
   },
   {
     q: 'Can I control it from Raycast, Stream Deck, or my own shortcuts?',

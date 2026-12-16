@@ -1,5 +1,7 @@
 ---
 import { FEATURE_CARDS } from '../data/powerpack';
+
+const FEAT_LABELS = ['Clear Voice', 'Live Controls', 'Collar Screen', 'Recordings', 'Menu Bar', 'Shortcuts'];
 ---
 
 <section class="features" id="features" aria-labelledby="features-title">
@@ -14,6 +16,7 @@ import { FEATURE_CARDS } from '../data/powerpack';
         </p>
       </div>
       <div class="features-nav">
+        <span class="story-fraction tabular" id="feats-fraction">01 / 06</span>
         <button type="button" class="features-btn" id="feats-prev" aria-controls="feats-track" aria-label="Previous features">
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M12 4.5 6.5 10l5.5 5.5" />
@@ -143,23 +146,69 @@ import { FEATURE_CARDS } from '../data/powerpack';
       </li>
     ))}
   </ul>
+
+  <div class="features-inner">
+    <div class="story-scrubber is-cols-6 features-scrubber" role="tablist" aria-label="Feature chapters">
+      {FEATURE_CARDS.map((card, idx) => (
+        <button
+          type="button"
+          role="tab"
+          class:list={['story-seg', { 'is-active': idx === 0 }]}
+          aria-selected={idx === 0 ? 'true' : 'false'}
+          data-feat-seg={idx}
+        >
+          <span class="story-seg-track"><i class="story-seg-fill" aria-hidden="true"></i></span>
+          <span class="story-seg-label">{FEAT_LABELS[idx] ?? card.title}</span>
+        </button>
+      ))}
+    </div>
+  </div>
 </section>
 
 <script>
   const track = document.getElementById('feats-track');
   const prev = document.getElementById('feats-prev') as HTMLButtonElement | null;
   const next = document.getElementById('feats-next') as HTMLButtonElement | null;
+  const frac = document.getElementById('feats-fraction');
+  const segs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-feat-seg]'));
 
   if (track && prev && next) {
+    const cards = Array.from(track.querySelectorAll<HTMLElement>('.feat'));
+
+    const stepWidth = () => {
+      const first = cards[0];
+      return first ? first.getBoundingClientRect().width + 20 : 380;
+    };
+
+    const setActiveSeg = (idx: number) => {
+      const clamped = Math.max(0, Math.min(cards.length - 1, idx));
+      segs.forEach((seg, i) => {
+        const active = i === clamped;
+        seg.classList.toggle('is-active', active);
+        seg.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (frac) frac.textContent = `0${clamped + 1} / 0${cards.length}`;
+    };
+
     const syncButtons = () => {
       prev.disabled = track.scrollLeft <= 6;
       next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 6;
+      const maxScroll = Math.max(1, track.scrollWidth - track.clientWidth);
+      const ratio = Math.max(0, Math.min(1, track.scrollLeft / maxScroll));
+      setActiveSeg(Math.round(ratio * (cards.length - 1)));
     };
 
-    const stepWidth = () => {
-      const first = track.querySelector<HTMLElement>('.feat');
-      return first ? first.getBoundingClientRect().width + 20 : 380;
-    };
+    segs.forEach((seg) => {
+      seg.addEventListener('click', () => {
+        const idx = Number(seg.dataset.featSeg ?? '0');
+        const targetCard = cards[idx];
+        if (targetCard) {
+          const left = targetCard.offsetLeft - track.offsetLeft;
+          track.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+        }
+        setActiveSeg(idx);
+      });
+    });
 
     prev.addEventListener('click', () => {
       track.scrollBy({ left: -stepWidth(), behavior: 'smooth' });

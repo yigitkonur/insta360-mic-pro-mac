@@ -58,6 +58,8 @@ struct MicProMenuBarLabel: View {
     @AppStorage("showMenuBarBattery") private var showMenuBarBattery = true
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @State private var lastStudioToken: UInt64 = 0
+    @State private var lastSettingsToken: UInt64 = 0
 
     private var iconName: String {
         if store.usbVolumeName != nil { return "externaldrive.fill" }
@@ -83,10 +85,24 @@ struct MicProMenuBarLabel: View {
             }
         }
         .accessibilityLabel(accessibilitySummary)
+        .onAppear {
+            drainPendingOpenRequests()
+        }
         .onChange(of: store.studioOpenRequestToken) { _, _ in
-            presentStudioWindow()
+            drainPendingOpenRequests()
         }
         .onChange(of: store.settingsOpenRequestToken) { _, _ in
+            drainPendingOpenRequests()
+        }
+    }
+
+    private func drainPendingOpenRequests() {
+        if store.studioOpenRequestToken != lastStudioToken {
+            lastStudioToken = store.studioOpenRequestToken
+            presentStudioWindow()
+        }
+        if store.settingsOpenRequestToken != lastSettingsToken {
+            lastSettingsToken = store.settingsOpenRequestToken
             presentSettingsWindow()
         }
     }
@@ -103,12 +119,13 @@ struct MicProMenuBarLabel: View {
 
     private func presentStudioWindow() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
         openWindow(id: "studio")
+        NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 60_000_000)
-            NSApp.activate()
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            NSApp.activate(ignoringOtherApps: true)
             if let win = NSApp.windows.first(where: { $0.title == "Mic Pro Powerpack" || $0.identifier?.rawValue.contains("studio") == true }) {
+                win.deminiaturize(nil)
                 win.makeKeyAndOrderFront(nil)
             }
         }
@@ -116,14 +133,14 @@ struct MicProMenuBarLabel: View {
 
     private func presentSettingsWindow() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         openSettings()
         if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
             _ = NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
         }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            NSApp.activate()
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            NSApp.activate(ignoringOtherApps: true)
         }
     }
 }
@@ -133,6 +150,13 @@ struct MicProCommands: Commands {
     @Bindable var store: MicProStore
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") {
+                store.updater.checkForUpdates()
+            }
+            .disabled(store.updater.available && !store.updater.canCheckForUpdates)
+        }
+
         CommandMenu("Microphone") {
             Button(store.txCommon?.mute == true ? "Unmute Microphone" : "Mute Microphone") {
                 guard let muted = store.txCommon?.mute else { return }

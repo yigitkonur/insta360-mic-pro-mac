@@ -15,13 +15,42 @@ import { LOOP_STEPS } from '../data/powerpack';
         <li><span>03</span>Copy saved clips off your mic over Bluetooth without taking it off your&nbsp;collar.</li>
       </ol>
 
-      <div class="loop-detail" id="loop-detail" aria-live="polite">
+      <div class="loop-detail is-autoplay" id="loop-detail" aria-live="polite">
+        <div class="story-header loop-story-head">
+          <div class="story-meta">
+            <span class="story-fraction tabular" id="loop-fraction">01 / 06</span>
+            <span class="story-name" id="loop-chapter-name">{LOOP_STEPS[0].label}</span>
+          </div>
+          <div class="story-arrows">
+            <button type="button" class="story-arrow-btn" id="loop-prev" aria-label="Previous step">‹</button>
+            <button type="button" class="story-arrow-btn" id="loop-next" aria-label="Next step">›</button>
+            <button type="button" class="story-arrow-btn" id="loop-toggle-play" aria-pressed="true" aria-label="Pause daily flow">
+              <span id="loop-play-glyph">||</span>
+            </button>
+          </div>
+        </div>
+
         {LOOP_STEPS.map((step, idx) => (
           <div class:list={['loop-step', { 'is-on': idx === 0 }]} data-loop-panel={idx}>
             <h3>{step.title}</h3>
             <p>{step.body}</p>
           </div>
         ))}
+
+        <div class="story-scrubber is-cols-6 loop-scrubber" role="tablist" aria-label="Daily workflow steps">
+          {LOOP_STEPS.map((step, idx) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={['story-seg', { 'is-active': idx === 0 }]}
+              aria-selected={idx === 0 ? 'true' : 'false'}
+              data-loop-seg={idx}
+            >
+              <span class="story-seg-track"><i class="story-seg-fill is-loop-fill" aria-hidden="true"></i></span>
+              <span class="story-seg-label">{step.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
 
@@ -76,7 +105,15 @@ import { LOOP_STEPS } from '../data/powerpack';
   const progress = document.getElementById('loop-progress') as SVGCircleElement | null;
   const centerTag = document.getElementById('loop-center-tag');
   const detailBox = document.getElementById('loop-detail');
+  const loopSegs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-loop-seg]'));
+  const loopFrac = document.getElementById('loop-fraction');
+  const loopChap = document.getElementById('loop-chapter-name');
+  const loopPrev = document.getElementById('loop-prev');
+  const loopNext = document.getElementById('loop-next');
+  const loopToggle = document.getElementById('loop-toggle-play');
+  const loopGlyph = document.getElementById('loop-play-glyph');
   const tags = ['Bluetooth', 'Clear voice', 'Live settings', 'Screen art', 'Recordings', 'Dictate'];
+  const shortLabels = ['Pair', 'Clear voice', 'Live settings', 'Screen art', 'Recordings', 'Dictate'];
 
   const radius = 196;
   const circumference = 2 * Math.PI * radius;
@@ -90,6 +127,22 @@ import { LOOP_STEPS } from '../data/powerpack';
     progress.style.transform = 'rotate(-90deg)';
   }
 
+  function syncLoopPlayState() {
+    detailBox?.classList.toggle('is-autoplay', !paused);
+    loopToggle?.setAttribute('aria-pressed', paused ? 'false' : 'true');
+    if (loopGlyph) loopGlyph.textContent = paused ? '▶' : '||';
+  }
+
+  function restartLoopBar() {
+    loopSegs.forEach((seg) => {
+      const fill = seg.querySelector<HTMLElement>('.story-seg-fill');
+      if (!fill) return;
+      fill.style.animation = 'none';
+      void fill.offsetWidth;
+      fill.style.animation = '';
+    });
+  }
+
   function setLoopStep(idx: number) {
     activeIndex = (idx + nodes.length) % nodes.length;
     nodes.forEach((btn, i) => {
@@ -98,6 +151,13 @@ import { LOOP_STEPS } from '../data/powerpack';
     panels.forEach((panel, i) => {
       panel.classList.toggle('is-on', i === activeIndex);
     });
+    loopSegs.forEach((seg, i) => {
+      const active = i === activeIndex;
+      seg.classList.toggle('is-active', active);
+      seg.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (loopFrac) loopFrac.textContent = `0${activeIndex + 1} / 0${nodes.length}`;
+    if (loopChap) loopChap.textContent = shortLabels[activeIndex] ?? 'Pair';
     if (progress) {
       const frac = (activeIndex + 1) / nodes.length;
       progress.style.strokeDashoffset = `${circumference * (1 - frac)}`;
@@ -108,21 +168,46 @@ import { LOOP_STEPS } from '../data/powerpack';
       void detailBox.offsetWidth;
       detailBox.classList.add('is-changing');
     }
+    restartLoopBar();
+  }
+
+  function jumpManual(idx: number) {
+    paused = true;
+    window.clearInterval(timer);
+    syncLoopPlayState();
+    setLoopStep(idx);
   }
 
   nodes.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      paused = true;
-      window.clearInterval(timer);
-      setLoopStep(Number(btn.dataset.loopIndex ?? '0'));
-    });
+    btn.addEventListener('click', () => jumpManual(Number(btn.dataset.loopIndex ?? '0')));
+  });
+  loopSegs.forEach((seg) => {
+    seg.addEventListener('click', () => jumpManual(Number(seg.dataset.loopSeg ?? '0')));
+  });
+  loopPrev?.addEventListener('click', () => jumpManual(activeIndex - 1));
+  loopNext?.addEventListener('click', () => jumpManual(activeIndex + 1));
+  loopToggle?.addEventListener('click', () => {
+    paused = !paused;
+    syncLoopPlayState();
+    window.clearInterval(timer);
+    if (!paused && !reduced) {
+      restartLoopBar();
+      timer = window.setInterval(() => {
+        if (!document.hidden) setLoopStep(activeIndex + 1);
+      }, 4400);
+    }
   });
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) {
+    paused = true;
+    syncLoopPlayState();
+  }
   if (loopEl && !reduced) {
     new IntersectionObserver(([entry]) => {
       window.clearInterval(timer);
       if (entry.isIntersecting && !paused) {
+        restartLoopBar();
         timer = window.setInterval(() => {
           if (!document.hidden) setLoopStep(activeIndex + 1);
         }, 4400);

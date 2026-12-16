@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 · Sparkle Auto-Updates & Reliable Window Launch
+
+- **Fixed silent app launch & Finder reopen**: launching **Mic Pro Powerpack.app** directly from `/Applications`, Spotlight, or Raycast now opens the Studio window immediately in front (while Login Item auto-starts remain quietly in the menu bar), and clicking the app again reliably brings the window back via `applicationShouldHandleReopen`.
+- **Built-in Sparkle 2.11.0 auto-updates with in-app changelog**: automatic daily update checks, Ed25519 signature verification via `https://insta360micpro.com/appcast.xml`, formatted HTML release notes right inside the update sheet, and **Check for Updates…** in the App Menu, Menu Bar Popover, and Settings → General.
+- **Inside-out Developer ID + Apple Notarization** across `Sparkle.framework` XPC helpers (`Installer.xpc`, `Downloader.xpc`, `Autoupdate`, `Updater.app`), bundled `liblc3.dylib`, and the app bundle.
+
 ## 1.0.1 · Signed & Notarized Public Distribution
 
 - **Apple Developer ID signing & Apple Notarization verified end-to-end** on both `Mic Pro Powerpack.app` and `Mic-Pro-Powerpack-v1.0.1.dmg` with stapled tickets (fixes macOS Gatekeeper warning on launch).

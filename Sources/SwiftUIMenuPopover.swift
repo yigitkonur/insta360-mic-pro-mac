@@ -701,6 +701,13 @@ struct MicProMenuBarView: View {
                     Label("Recordings…", systemImage: "folder")
                 }
                 Button {
+                    store.updater.checkForUpdates()
+                } label: {
+                    Label("Check for Updates…", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(store.updater.available && !store.updater.canCheckForUpdates)
+
+                Button {
                     openSettingsWindow()
                 } label: {
                     Label("Settings…", systemImage: "gearshape")

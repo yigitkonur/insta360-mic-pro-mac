@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Show toolchain versions
         run: |
@@ -59,20 +61,25 @@ jobs:
           PY
 
       - name: Run Swift offline protocol & typecheck suite
-        run: python3 scripts/test-public.py
+        run: |
+          python3 scripts/test-public.py
+          python3 scripts/generate-appcast.py --self-test
 
       - name: Run Cloudflare Worker tests
         run: node --test workers/eink-ai-proxy/test/worker.test.mjs
 
-      - name: Build ad-hoc Mic Pro Powerpack.app with bundled liblc3
+      - name: Build ad-hoc Mic Pro Powerpack.app with bundled liblc3 & Sparkle
         env:
           MICPRO_ADHOC: "1"
           MICPRO_REQUIRE_LIBLC3: "1"
+          MICPRO_REQUIRE_SPARKLE: "1"
         run: |
+          ./scripts/fetch-sparkle.sh
           ./build.sh
           test -f "build/Mic Pro Powerpack.app/Contents/MacOS/MicProPowerpack"
           test -f "build/Mic Pro Powerpack.app/Contents/MacOS/MicProBatteryReader"
           test -f "build/Mic Pro Powerpack.app/Contents/Frameworks/liblc3.dylib"
+          test -d "build/Mic Pro Powerpack.app/Contents/Frameworks/Sparkle.framework"
           test -f "build/Mic Pro Powerpack.app/Contents/Resources/AppIcon.icns"
           codesign --verify --deep --strict --verbose=2 "build/Mic Pro Powerpack.app"
           ditto -c -k --keepParent "build/Mic Pro Powerpack.app" "build/Mic-Pro-Powerpack-ci.zip"
@@ -94,6 +101,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
