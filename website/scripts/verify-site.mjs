@@ -105,12 +105,12 @@ async function measureHeroTabs(page, captureTabs = false) {
     }
   }
 
-  // Test G2: switching away & back preserves Sound (Standard Bluetooth) & Controls (Podcast)
-  await page.locator('[data-step-trigger="audio"]').click();
-  await page.locator('[data-audio-mode="hfp-16k"]').click();
-  await page.locator('[data-step-trigger="overview"]').click();
-  await page.locator('[data-step-trigger="audio"]').click();
-  const preservedAudio = await page.locator('#audio-feedback-badge').textContent();
+  // Ensure zero 2-choice binary .seg-group toggles exist anywhere on the site
+  const binaryTogglesCount = await page.evaluate(() => {
+    return Array.from(document.querySelectorAll('.seg-group')).filter(
+      (g) => g.querySelectorAll('button').length === 2,
+    ).length;
+  });
 
   await page.locator('[data-step-trigger="controls"]').click();
   await page.locator('[data-dsp-preset="podcast"]').click();
@@ -118,12 +118,10 @@ async function measureHeroTabs(page, captureTabs = false) {
   await page.locator('[data-step-trigger="controls"]').click();
   const preservedDsp = await page.locator('#dsp-feedback-badge').textContent();
 
-  // Test B16: E-Ink 2-sample switcher toggles Cat -> Retro Mic via "Change screen"
+  // Test E-Ink cycling through 3 presets via single button (zero binary toggle)
   await page.locator('[data-step-trigger="eink"]').click();
   await page.locator('#eink-cycle-btn').click();
-  const retroActive = await page
-    .locator('[data-eink-preset="retro-mic"]')
-    .evaluate((el) => el.classList.contains('is-active'));
+  const retroActive = (await page.locator('#eink-active-label').textContent())?.trim() === 'Retro Mic';
 
   // Test B13: Probe 3D bar clickability in Controls
   await page.locator('[data-step-trigger="controls"]').click();
@@ -151,7 +149,6 @@ async function measureHeroTabs(page, captureTabs = false) {
   }
 
   // Return cleanly to overview
-  await page.locator('[data-audio-mode="lc3-48k"]').click({ force: true }).catch(() => {});
   await page.locator('[data-dsp-preset="studio"]').click({ force: true }).catch(() => {});
   await page.locator('[data-step-trigger="overview"]').click();
   await page.waitForTimeout(300);
@@ -165,7 +162,7 @@ async function measureHeroTabs(page, captureTabs = false) {
     maxWidthDelta: Math.round((Math.max(...widths) - Math.min(...widths)) * 10) / 10,
     maxStepperLeftDelta: Math.round((Math.max(...stepperLefts) - Math.min(...stepperLefts)) * 10) / 10,
     maxCopyOverflowPx: Math.max(...metrics.map((m) => m.copyOverflowPx)),
-    preservedAudio,
+    binaryTogglesCount,
     preservedDsp,
     retroActive,
     clicked3DBarPreset,
@@ -322,7 +319,7 @@ async function main() {
       heroStability1440.maxWidthDelta === 0 &&
       heroStability1440.maxStepperLeftDelta <= 1 &&
       heroStability1440.maxCopyOverflowPx === 0 &&
-      heroStability1440.preservedAudio === 'Standard Mac Bluetooth' &&
+      heroStability1440.binaryTogglesCount === 0 &&
       heroStability1440.preservedDsp === 'Podcast preset' &&
       heroStability1440.retroActive === true &&
       topbarCtaAtHero === '0' &&

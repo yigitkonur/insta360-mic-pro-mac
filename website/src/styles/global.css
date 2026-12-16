@@ -266,8 +266,8 @@ section[id] {
 }
 
 .topbar-icon {
-  border-radius: 7px;
-  box-shadow: 0 2px 6px rgba(11, 13, 18, 0.14);
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(11, 13, 18, 0.16));
 }
 
 .topbar-name {
@@ -1993,8 +1993,8 @@ body.has-hero-cta-visible .topbar-cta {
 }
 
 .loop-center-icon {
-  border-radius: 14px;
-  box-shadow: 0 10px 26px rgba(11, 13, 18, 0.16);
+  object-fit: contain;
+  filter: drop-shadow(0 10px 22px rgba(11, 13, 18, 0.18));
 }
 
 .loop-center-tag {

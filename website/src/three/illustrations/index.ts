@@ -187,6 +187,9 @@ function composition(id: string) {
       mic([1.58, 0.03, 0.62], [0.27, -0.35, -0.17], 1.13, 'cyberpunk-cat');
       for (let i = 0; i < 4; i++) ribbon(root, 1, i, true);
       break;
+    case 'brand-logo':
+      mic([0, 0, 0], [0.22, -0.44, -0.14], 1.0, 'retro-mic');
+      break;
     default:
       throw Error('Unknown illustration ' + id);
   }
@@ -259,7 +262,8 @@ export function renderIllustration(id: string, w: number, h: number) {
     size = box.getSize(new T.Vector2()),
     center = box.getCenter(new T.Vector2());
   const share = id === 'share-card';
-  const span = share ? 5.4 : Math.max((size.x * h) / w, size.y) / 0.735;
+  const logo = id === 'brand-logo';
+  const span = share ? 5.4 : Math.max((size.x * h) / w, size.y) / (logo ? 0.9 : 0.735);
   const halfW = (span * w) / h / 2,
     halfH = span / 2;
   const cam = new T.OrthographicCamera(-halfW, halfW, halfH, -halfH, 0.1, 100);
@@ -284,17 +288,19 @@ export function renderIllustration(id: string, w: number, h: number) {
       scene.background = new T.Color('#f8fafe');
       renderer.render(scene, cam);
       ctx.drawImage(canvas, 0, 0);
-      ctx.globalCompositeOperation = 'destination-over';
-      ctx.save();
-      ctx.translate(out.width * 0.5, out.height * (0.5 + (size.y / span) * 0.5 + 0.032));
-      ctx.scale(out.width * (size.x / (halfW * 2)) * 0.4, out.height * 0.031);
-      const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      shadow.addColorStop(0, 'rgba(53,67,88,.15)');
-      shadow.addColorStop(0.48, 'rgba(62,75,91,.085)');
-      shadow.addColorStop(1, 'rgba(74,85,98,0)');
-      ctx.fillStyle = shadow;
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
+      if (!logo) {
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.save();
+        ctx.translate(out.width * 0.5, out.height * (0.5 + (size.y / span) * 0.5 + 0.032));
+        ctx.scale(out.width * (size.x / (halfW * 2)) * 0.4, out.height * 0.031);
+        const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        shadow.addColorStop(0, 'rgba(53,67,88,.15)');
+        shadow.addColorStop(0.48, 'rgba(62,75,91,.085)');
+        shadow.addColorStop(1, 'rgba(74,85,98,0)');
+        ctx.fillStyle = shadow;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      }
     }
     const final = document.createElement('canvas');
     final.width = w;

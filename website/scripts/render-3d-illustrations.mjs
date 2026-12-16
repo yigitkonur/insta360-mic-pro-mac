@@ -17,6 +17,7 @@ const jobs = [
   ...['lc3', 'dsp', 'eink', 'ble', 'menubar', 'cli'].map((name) => ['feat-' + name, 840, 840]),
   ...['notarized', 'local', 'backup'].map((name) => ['trust-' + name, 320, 320]),
   ['closing-dmg-mic', 960, 720],
+  ['brand-logo', 256, 256],
   ['share-card', 1200, 630],
 ];
 
@@ -67,12 +68,13 @@ async function capture(backend, temp) {
       const [left, top, right, bottom] = bounds;
       const fill = Math.max((right - left + 1) / w, (bottom - top + 1) / h);
       assert.deepEqual(source, [2 * w, 2 * h]);
-      if (!social)
+      if (!social) {
+        const maxFill = id === 'brand-logo' ? 0.94 : 0.76;
         assert(
-          left > 0 && top > 0 && right < w - 1 && bottom < h - 1 && fill >= 0.62 && fill <= 0.76,
+          left > 0 && top > 0 && right < w - 1 && bottom < h - 1 && fill >= 0.62 && fill <= maxFill,
           id + ' frame ' + bounds + ' fill ' + fill,
         );
-      else assert.deepEqual(bounds, [0, 0, w - 1, h - 1]);
+      } else assert.deepEqual(bounds, [0, 0, w - 1, h - 1]);
       const input = join(temp, id + '.png');
       await writeFile(input, Buffer.from(png.split(',')[1], 'base64'));
       const file = id + (social ? '.png' : '.webp');
@@ -117,6 +119,9 @@ try {
   for (const item of results) {
     const dest = item.file.endsWith('.webp') ? join(media, '3d') : media;
     await copyFile(join(temp, item.file), join(dest, item.file));
+    if (item.file === 'brand-logo.webp') {
+      execFileSync('sips', ['-s', 'format', 'png', '-z', '256', '256', join(temp, 'brand-logo.png'), '--out', join(media, 'brand-logo-3d.png')]);
+    }
   }
   if (results.length === jobs.length)
     await writeFile(join(receipts, 'render.json'), JSON.stringify(results, null, 2) + '\n');

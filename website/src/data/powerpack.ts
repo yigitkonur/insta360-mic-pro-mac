@@ -33,8 +33,8 @@ export const ONBOARDING_STEPS: OnboardingStepSpec[] = [
   {
     id: 'audio',
     pill: 'Sound',
-    title: 'Hear the real difference over\u00a0Bluetooth.',
-    body: 'Normally, your Mac squeezes wireless microphones down into flat, muffled phone-call audio. Switch modes below to see how Powerpack restores crisp, full voice for Zoom, OBS, and Fast\u00a0Talk.',
+    title: 'Clearer voice over\u00a0Bluetooth.',
+    body: 'Normally, your Mac squeezes wireless microphones down into flat phone-call audio. Powerpack skips that bottleneck so your voice lands crisp and full in Zoom, OBS, and Fast\u00a0Talk.',
   },
   {
     id: 'controls',

@@ -71,19 +71,17 @@ import { FASTTALK } from '../data/fasttalk';
             </div>
 
             <div class="step-controls" data-step-panel="audio" hidden>
-              <div class="control-row">
-                <div class="seg-group" role="group" aria-label="Voice quality preview">
-                  <button type="button" class="seg-btn is-active" data-audio-mode="lc3-48k">
-                    Clear Studio Voice
-                  </button>
-                  <button type="button" class="seg-btn" data-audio-mode="hfp-16k">
-                    Standard Bluetooth
-                  </button>
-                </div>
+              <div class="step-feedback-card" id="audio-feedback-card">
+                <strong>{AUDIO_MODE_NOTES['lc3-48k'].badge}</strong>
+                <p>{AUDIO_MODE_NOTES['lc3-48k'].summary}</p>
               </div>
-              <div class="step-feedback-card" id="audio-feedback-card" aria-live="polite">
-                <strong id="audio-feedback-badge">{AUDIO_MODE_NOTES['lc3-48k'].badge}</strong>
-                <p id="audio-feedback-text">{AUDIO_MODE_NOTES['lc3-48k'].summary}</p>
+              <div class="control-row">
+                <a class="feat-link" href="#ecosystem">
+                  <span>Works in Zoom, Meet, OBS &amp; Fast Talk</span>
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M5 11 11 5M6 5h5v5" />
+                  </svg>
+                </a>
               </div>
             </div>
 
@@ -106,17 +104,10 @@ import { FASTTALK } from '../data/fasttalk';
             </div>
 
             <div class="step-controls" data-step-panel="eink" hidden>
-              <div class="control-row" role="group" aria-label="Collar screen examples">
-                <div class="seg-group">
-                  <button type="button" class="seg-btn is-active" data-eink-preset="cyberpunk-cat">
-                    Cat
-                  </button>
-                  <button type="button" class="seg-btn" data-eink-preset="retro-mic">
-                    Retro Mic
-                  </button>
-                </div>
+              <div class="control-row">
                 <button type="button" class="swatch-btn" id="eink-cycle-btn">
-                  <span>Change screen</span>
+                  <span class="swatch-dot is-cobalt"></span>
+                  <span>Switch collar art · <strong id="eink-active-label">Cyberpunk Cat</strong></span>
                 </button>
               </div>
               <p class="step-story-note" id="eink-feedback-text">
@@ -203,7 +194,6 @@ import { FASTTALK } from '../data/fasttalk';
   import { mountLiquidGlassBackdrop } from '../three/LiquidGlassBackdrop';
   import { mountOnboardingStage } from '../three/OnboardingStageController';
   import type {
-    AudioCompareMode,
     DspPresetId,
     EInkPresetId,
     OnboardingStepId,
@@ -222,7 +212,6 @@ import { FASTTALK } from '../data/fasttalk';
 
   const parsed = JSON.parse(document.getElementById('onboarding-data-json')?.textContent ?? '{}');
   const steps: StepSpec[] = parsed.steps ?? [];
-  const audioNotes: Record<AudioCompareMode, ModeNote> = parsed.audioNotes ?? {};
   const dspNotes: Record<DspPresetId, ModeNote> = parsed.dspNotes ?? {};
 
   const backdropCanvas = document.getElementById('hero-backdrop-canvas') as HTMLCanvasElement | null;
@@ -234,33 +223,24 @@ import { FASTTALK } from '../data/fasttalk';
   const stepTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-step-trigger]'));
   const autoplayBtn = document.getElementById('onboard-autoplay-btn') as HTMLButtonElement | null;
 
-  const audioBadgeEl = document.getElementById('audio-feedback-badge');
-  const audioTextEl = document.getElementById('audio-feedback-text');
   const dspBadgeEl = document.getElementById('dsp-feedback-badge');
   const dspTextEl = document.getElementById('dsp-feedback-text');
+  const einkActiveLabelEl = document.getElementById('eink-active-label');
+
+  const EINK_CYCLE: { id: EInkPresetId; label: string }[] = [
+    { id: 'cyberpunk-cat', label: 'Cyberpunk Cat' },
+    { id: 'retro-mic', label: 'Retro Mic' },
+    { id: 'on-air', label: 'ON AIR Badge' },
+  ];
 
   let currentIndex = 0;
-  let currentAudioMode: AudioCompareMode = 'lc3-48k';
   let currentDspPreset: DspPresetId = 'studio';
-  let currentEInkPreset: EInkPresetId = 'cyberpunk-cat';
+  let currentEInkIndex = 0;
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let autoPlayEnabled = !reducedMotion;
   let autoTimer = 0;
   const STEP_DURATION_MS = 5500;
-
-  function syncAudioUI(mode: AudioCompareMode, pushThree = false) {
-    currentAudioMode = mode;
-    document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.audioMode === mode);
-    });
-    const note = audioNotes[mode];
-    if (note && audioBadgeEl && audioTextEl) {
-      audioBadgeEl.textContent = note.badge;
-      audioTextEl.textContent = note.summary;
-    }
-    if (pushThree) stageHandle?.setAudioMode(mode);
-  }
 
   function syncDspUI(preset: DspPresetId, pushThree = false) {
     currentDspPreset = preset;
@@ -275,12 +255,11 @@ import { FASTTALK } from '../data/fasttalk';
     if (pushThree) stageHandle?.setDspPreset(preset);
   }
 
-  function syncEInkUI(preset: EInkPresetId, pushThree = false) {
-    currentEInkPreset = preset;
-    document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.einkPreset === preset);
-    });
-    if (pushThree) stageHandle?.setEInkPreset(preset);
+  function syncEInkUI(index: number, pushThree = false) {
+    currentEInkIndex = (index + EINK_CYCLE.length) % EINK_CYCLE.length;
+    const entry = EINK_CYCLE[currentEInkIndex];
+    if (einkActiveLabelEl) einkActiveLabelEl.textContent = entry.label;
+    if (pushThree) stageHandle?.setEInkPreset(entry.id);
   }
 
   const backdropHandle = backdropCanvas ? mountLiquidGlassBackdrop(backdropCanvas) : null;
@@ -360,9 +339,9 @@ import { FASTTALK } from '../data/fasttalk';
     });
 
     // Always keep text, buttons, and 3D stage aligned with current user selections
-    if (step.id === 'audio') syncAudioUI(currentAudioMode, true);
+    if (step.id === 'audio') stageHandle?.setAudioMode('lc3-48k');
     if (step.id === 'controls') syncDspUI(currentDspPreset, true);
-    if (step.id === 'eink') syncEInkUI(currentEInkPreset, true);
+    if (step.id === 'eink') syncEInkUI(currentEInkIndex, true);
 
     backdropHandle?.setStep(step.id);
     stageHandle?.setStep(step.id);
@@ -399,13 +378,6 @@ import { FASTTALK } from '../data/fasttalk';
     else window.clearTimeout(autoTimer);
   });
 
-  document.querySelectorAll<HTMLButtonElement>('[data-audio-mode]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      stopAutoAdvance();
-      syncAudioUI(btn.dataset.audioMode as AudioCompareMode, true);
-    });
-  });
-
   document.querySelectorAll<HTMLButtonElement>('[data-dsp-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       stopAutoAdvance();
@@ -418,17 +390,9 @@ import { FASTTALK } from '../data/fasttalk';
     stageHandle?.triggerLedStrobe();
   });
 
-  document.querySelectorAll<HTMLButtonElement>('[data-eink-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      stopAutoAdvance();
-      syncEInkUI(btn.dataset.einkPreset as EInkPresetId, true);
-    });
-  });
-
   document.getElementById('eink-cycle-btn')?.addEventListener('click', () => {
     stopAutoAdvance();
-    const next: EInkPresetId = currentEInkPreset === 'cyberpunk-cat' ? 'retro-mic' : 'cyberpunk-cat';
-    syncEInkUI(next, true);
+    syncEInkUI(currentEInkIndex + 1, true);
   });
 
   document.getElementById('ble-replay-btn')?.addEventListener('click', () => {
