@@ -81,6 +81,7 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
     var switchingToControl = false
     var bluetoothOperation = false
     var bluetoothResult: String?
+    var onBluetoothConnectStateChanged: ((_ connecting: Bool, _ success: Bool?, _ reason: String?) -> Void)?
     var dockConnectRequested=false
     var batteryTimer: Timer?
     var stream = FrameStream()
@@ -757,11 +758,21 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
         guard !handoffSuppressed else { lastActionSummary="Click Return to Mac first"; return }
         lc3Session?.stop()
         port10Session?.closeWarmChannel()
-        guard !bluetoothOperation, settingsPhase == nil, pending.isEmpty, let device = SystemBattery.device() else { return }
+        guard !bluetoothOperation, settingsPhase == nil, pending.isEmpty else { return }
+        guard let device = SystemBattery.device() else {
+            bluetoothResult = "No paired Insta360 Mic Pro found in macOS Bluetooth Settings."
+            lastActionSummary = bluetoothResult
+            log("Connect requested but no paired Mic Pro device was found in macOS Bluetooth.")
+            onBluetoothConnectStateChanged?(false, false, "not_paired")
+            return
+        }
         let disconnect = device.isConnected()
         bluetoothOperation = true; bluetoothResult = nil
         controlWanted = false
         if let p = peripheral { central.cancelPeripheralConnection(p) }
+        if !disconnect {
+            onBluetoothConnectStateChanged?(true, nil, nil)
+        }
         log(disconnect ? "Disconnecting Mic Pro classic Bluetooth audio…" : "Connecting Mic Pro classic Bluetooth audio; releasing settings control first…")
         performClassicConnection(device, disconnect: disconnect, source: "audio-menu")
     }
@@ -773,7 +784,9 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
         if attempt == 0 { log("Classic Bluetooth request: source=\(source), disconnect=\(disconnect), suppressed=\(handoffSuppressed)") }
         if peripheral != nil {
             guard attempt < 25 else {
-                dockConnectRequested=false; bluetoothOperation = false; bluetoothResult = "Control channel not yet disconnected; try connecting audio again shortly"; replyMacReturn(success:false); return
+                dockConnectRequested=false; bluetoothOperation = false; bluetoothResult = "Control channel not yet disconnected; try connecting audio again shortly"; replyMacReturn(success:false)
+                if !disconnect { onBluetoothConnectStateChanged?(false, false, "control_channel_busy") }
+                return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                 self?.performClassicConnection(device, disconnect: disconnect, source: source, attempt: attempt + 1)
@@ -789,7 +802,7 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
     }
 
     func verifyBluetoothOperation(disconnect: Bool, result: IOReturn, attempt: Int = 0) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self = self else { return }
             let connected = SystemBattery.device()?.isConnected() == true
             if connected == !disconnect {
@@ -797,17 +810,26 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
                 if !disconnect { UserDefaults.standard.removeObject(forKey:"meetingModeRequested");self.replyMacReturn(success:true) }
                 self.dockConnectRequested=false; self.bluetoothOperation = false; self.bluetoothResult = nil
                 self.log(disconnect ? "Mic Pro Bluetooth disconnected" : "Mic Pro Bluetooth connected; select microphone in Input menu")
-                if !disconnect { self.consecutiveTelemetryTimeouts = 0 }
+                if !disconnect {
+                    self.consecutiveTelemetryTimeouts = 0
+                    self.onBluetoothConnectStateChanged?(false, true, nil)
+                }
                 self.refreshBatteryDisplay()
-            } else if attempt < 9 {
-                self.verifyBluetoothOperation(disconnect: disconnect, result: result, attempt: attempt + 1)
             } else {
-                self.dockConnectRequested=false; self.bluetoothOperation = false
-                self.replyMacReturn(success:false)
-                self.bluetoothResult = "Connection incomplete: ensure mic is powered on and disconnected from phone; enter pairing mode if needed"
-                self.lastActionSummary=self.bluetoothResult
-                self.log(String(format: "Bluetooth state did not reach expected target, code=%08X", result))
-                self.refreshBatteryDisplay()
+                let maxAttempts = (!disconnect && result != kIOReturnSuccess) ? 1 : 5
+                if attempt < maxAttempts {
+                    self.verifyBluetoothOperation(disconnect: disconnect, result: result, attempt: attempt + 1)
+                } else {
+                    self.dockConnectRequested=false; self.bluetoothOperation = false
+                    self.replyMacReturn(success:false)
+                    self.bluetoothResult = "Connection incomplete: ensure mic is powered on and disconnected from phone; enter pairing mode if needed"
+                    self.lastActionSummary=self.bluetoothResult
+                    self.log(String(format: "Bluetooth state did not reach expected target, code=%08X", result))
+                    if !disconnect {
+                        self.onBluetoothConnectStateChanged?(false, false, "unreachable")
+                    }
+                    self.refreshBatteryDisplay()
+                }
             }
         }
     }

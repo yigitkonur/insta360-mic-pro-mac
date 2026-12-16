@@ -58,12 +58,18 @@ extension Probe {
     }
     func returnDeviceToMac(id: String?) {
         guard !deviceTransactionBusy else { if let id=id { agentReply(id,["ok":false,"error":"busy"]) };lastActionSummary="Wait for the current operation to finish before reconnecting to Mac";return }
-        guard let device=SystemBattery.device() else { lastActionSummary="Paired Mic Pro not found; open System Settings > Bluetooth";if let id=id { agentReply(id,["ok":false,"error":"not_paired"]) };return }
+        guard let device=SystemBattery.device() else {
+            lastActionSummary="Paired Mic Pro not found; open System Settings > Bluetooth"
+            if id == nil { onBluetoothConnectStateChanged?(false, false, "not_paired") }
+            if let id=id { agentReply(id,["ok":false,"error":"not_paired"]) }
+            return
+        }
         log("Received return-to-Mac request: source=\(id == nil ? "ui" : "agent"), request=\(id ?? "none"), previously suppressed=\(handoffSuppressed)")
         stopHandoffObservation(source: id == nil ? "ui" : "agent")
         _=handoffState.returnToMac(busy:false);persistHandoffIntent();lastActionSummary="Reconnecting to Mac · If still connected to phone, disconnect there first"
         if device.isConnected() { UserDefaults.standard.removeObject(forKey:"meetingModeRequested");refreshBatteryDisplay();if let id=id { agentReply(id,["ok":true,"audio_connected":true]) };return }
         returnMacRequestID=id;bluetoothOperation=true;bluetoothResult=nil;controlWanted=false
+        if id == nil { onBluetoothConnectStateChanged?(true, nil, nil) }
         if let p=peripheral { central.cancelPeripheralConnection(p) }
         performClassicConnection(device,disconnect:false,source:id == nil ? "handoff-ui" : "handoff-agent")
     }

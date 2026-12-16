@@ -18,6 +18,9 @@ struct MicProStudioRootView: View {
             NSApp.activate()
             openSettings()
         }
+        .sheet(isPresented: $store.showConnectTutorialSheet) {
+            ConnectMicTutorialSheet(store: store)
+        }
         .alert(
             store.pendingGuardedAction?.action.actionTitle ?? "Microphone Is in Use",
             isPresented: Binding(

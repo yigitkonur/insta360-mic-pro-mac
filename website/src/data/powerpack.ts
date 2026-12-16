@@ -1,6 +1,6 @@
 export const POWERPACK = {
   name: 'Mic Pro Powerpack',
-  version: '1.1.0',
+  version: '1.2.0',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
     'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear wireless voice, live controls, custom collar screen art, and cable-free recordings.',
@@ -11,7 +11,7 @@ export const POWERPACK = {
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   dmgUrl: '/download',
-  dmgSizeLabel: '5.4 MB',
+  dmgSizeLabel: '5.0 MB',
   requirements: 'macOS 15+ · Apple Silicon',
   virtualMicName: 'Insta360 Mic Pro 48 kHz HD',
 } as const;

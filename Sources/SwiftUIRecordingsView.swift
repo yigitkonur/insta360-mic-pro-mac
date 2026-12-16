@@ -47,10 +47,20 @@ struct SwiftUIRecordingsView: View {
                     } description: {
                         Text("Turn on your Mic Pro and connect over Bluetooth to browse and transfer onboard recordings wirelessly.")
                     } actions: {
-                        Button("Connect Bluetooth") {
+                        Button {
                             store.toggleBluetoothConnection(from: .studio)
+                        } label: {
+                            if store.bluetoothConnecting {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
+                                    Text("Connecting…")
+                                }
+                            } else {
+                                Text("Connect Bluetooth")
+                            }
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(store.busy)
                     }
                 } else if let err = store.recordingScanError {
                     ContentUnavailableView {

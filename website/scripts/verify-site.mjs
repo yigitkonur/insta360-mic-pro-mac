@@ -46,15 +46,15 @@ function startStaticServer(dir) {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(
             JSON.stringify({
-              version: '1.1.0',
-              tag: 'v1.1.0',
+              version: '1.2.0',
+              tag: 'v1.2.0',
               dmgUrl:
-                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.1.0/Mic-Pro-Powerpack-v1.1.0.dmg',
-              dmgFilename: 'Mic-Pro-Powerpack-v1.1.0.dmg',
-              dmgSizeBytes: 5400000,
-              dmgSizeLabel: '5.4 MB',
+                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/download/v1.2.0/Mic-Pro-Powerpack-v1.2.0.dmg',
+              dmgFilename: 'Mic-Pro-Powerpack-v1.2.0.dmg',
+              dmgSizeBytes: 5000000,
+              dmgSizeLabel: '5.0 MB',
               releaseNotesUrl:
-                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/tag/v1.1.0',
+                'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/tag/v1.2.0',
               appcastUrl: 'https://insta360micpro.com/appcast.xml',
               publishedAt: '2026-12-17T00:00:00Z',
               source: 'mock-local',

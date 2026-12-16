@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 · Guided Connection Tutorial & Instant Connect Feedback
+
+- **Interactive "Turn On Your Mic Pro" connection tutorial**: clicking **Connect Microphone** while your transmitter is powered off, asleep, linked to your phone, or not yet paired now opens a clean step-by-step macOS guide (with an animated **⏻** power-button hardware illustration, **Try Again**, and one-click **Bluetooth Settings…**) instead of silently timing out.
+- **Instant connecting feedback & faster offline detection**: every Connect button across Overview, Mic Settings, Recordings, and the Menu Bar Popover now shows a live `Connecting…` spinner immediately, fails promptly when the mic is off instead of stalling for 10+ seconds, and auto-dismisses the guide the moment your Mic Pro powers on.
+- **Compact Menu Bar connection coach & manual `?` guide button**: get the same quick power-on & pairing steps right inside the Menu Bar Popover without leaving your current app.
+
 ## 1.1.0 · Sparkle Auto-Updates & Reliable Window Launch
 
 - **Fixed silent app launch & Finder reopen**: launching **Mic Pro Powerpack.app** directly from `/Applications`, Spotlight, or Raycast now opens the Studio window immediately in front (while Login Item auto-starts remain quietly in the menu bar), and clicking the app again reliably brings the window back via `applicationShouldHandleReopen`.

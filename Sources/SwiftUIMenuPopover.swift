@@ -299,21 +299,52 @@ struct MicProMenuBarView: View {
                 .controlSize(.small)
             }
         } else if !store.bluetoothConnected {
-            HStack(spacing: 10) {
-                Text(store.handoffSuppressed ? "Paused for phone use" : "Turn on Mic Pro to connect")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(
+                        store.bluetoothConnecting
+                            ? "Connecting to Mic Pro…"
+                            : (store.handoffSuppressed ? "Paused for phone use" : "Turn on Mic Pro to connect")
+                    )
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(store.handoffSuppressed ? "Return to Mac" : "Connect") {
-                    if store.handoffSuppressed {
-                        store.toggleDeviceHandoff(from: .menuBar)
-                    } else {
-                        store.toggleBluetoothConnection(from: .menuBar)
+                    .foregroundStyle(store.bluetoothConnecting ? Color.accentColor : Color.secondary)
+                    Spacer()
+                    if !store.handoffSuppressed && !store.showMenuBarConnectGuide {
+                        Button {
+                            store.openConnectTutorial(from: .menuBar)
+                        } label: {
+                            Image(systemName: "questionmark.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .help("How to power on and connect Mic Pro")
+                        .accessibilityLabel("Connection guide")
                     }
+                    Button {
+                        if store.handoffSuppressed {
+                            store.toggleDeviceHandoff(from: .menuBar)
+                        } else {
+                            store.toggleBluetoothConnection(from: .menuBar)
+                        }
+                    } label: {
+                        if store.bluetoothConnecting {
+                            HStack(spacing: 5) {
+                                ProgressView().controlSize(.mini)
+                                Text("Connecting…")
+                            }
+                        } else {
+                            Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(store.busy)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(store.busy)
+
+                if store.showMenuBarConnectGuide {
+                    ConnectMicInlineGuide(store: store)
+                        .transition(.opacity)
+                }
             }
         } else if !store.port10Authorized || store.waitingForPowerButton || store.justUnlockedCelebration {
             UnlockHardwareCoachView(store: store, compact: true)

@@ -100,6 +100,12 @@ enum AlertSurface: String, Equatable, Sendable {
     case studio
 }
 
+enum ConnectFailureReason: Equatable, Sendable {
+    case unreachable
+    case notPaired
+    case controlChannelBusy
+}
+
 enum GuardedMicAction: Identifiable, Equatable {
     case startLC3Monitor
     case startLC3Recording
@@ -521,6 +527,12 @@ final class MicProStore {
     var handoffSuppressed = false
     var handoffDescription = "In Use by Mac"
     var busy = false
+    var bluetoothConnecting = false
+    var hasPairedBluetoothDevice = SystemBattery.device() != nil
+    var showConnectTutorialSheet = false
+    var showMenuBarConnectGuide = false
+    var connectTutorialReason: ConnectFailureReason = .unreachable
+    private var lastConnectSurface: AlertSurface = .studio
     var linkNeedsReset = false
     var lastActionSummary = "Ready"
 
@@ -863,6 +875,40 @@ final class MicProStore {
 
     func wireBackendCallbacks() {
         guard let probe = probe else { return }
+        probe.onBluetoothConnectStateChanged = { [weak self] connecting, success, reason in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.bluetoothConnecting = connecting
+                if connecting {
+                    self.setToolbarStatus("Connecting to Mic Pro…", autoDismissSeconds: 0)
+                    return
+                }
+                if success == true {
+                    self.showConnectTutorialSheet = false
+                    self.showMenuBarConnectGuide = false
+                    self.setToolbarStatus("Connected to Mic Pro", autoDismissSeconds: 3.0)
+                    self.syncFromProbe()
+                } else if success == false {
+                    switch reason {
+                    case "not_paired":
+                        self.connectTutorialReason = .notPaired
+                    case "control_channel_busy":
+                        self.connectTutorialReason = .controlChannelBusy
+                    default:
+                        self.connectTutorialReason = .unreachable
+                    }
+                    self.setToolbarStatus("Couldn't reach Mic Pro", autoDismissSeconds: 3.5)
+                    if self.lastConnectSurface == .menuBar {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            self.showMenuBarConnectGuide = true
+                        }
+                    } else {
+                        self.showConnectTutorialSheet = true
+                    }
+                    self.syncFromProbe()
+                }
+            }
+        }
         if probe.lc3Session == nil { probe.lc3Session = LC3AudioSession(probe: probe) }
         probe.lc3Session?.onLiveUpdate = { [weak self] in
             Task { @MainActor in
@@ -934,7 +980,16 @@ final class MicProStore {
         wireBackendCallbacks()
 
         let btDevice = SystemBattery.device()
+        hasPairedBluetoothDevice = (btDevice != nil)
         bluetoothConnected = btDevice?.isConnected() == true
+        if bluetoothConnected {
+            bluetoothConnecting = false
+            if showConnectTutorialSheet || showMenuBarConnectGuide {
+                showConnectTutorialSheet = false
+                showMenuBarConnectGuide = false
+                setToolbarStatus("Connected to Mic Pro", autoDismissSeconds: 3.0)
+            }
+        }
         primaryControlAvailable = probe.primaryControlAvailable
         firmwareVersion = probe.firmwareVersion
         if let dev = btDevice, bluetoothConnected, let services = dev.services as? [IOBluetoothSDPServiceRecord] {
@@ -1257,14 +1312,40 @@ final class MicProStore {
         if bluetoothConnected {
             requestGuardedAction(.disconnectBluetooth, from: surface)
         } else {
+            lastConnectSurface = surface
+            bluetoothConnecting = true
             probe?.toggleBluetooth()
         }
+    }
+
+    func openConnectTutorial(from surface: AlertSurface = .studio) {
+        lastConnectSurface = surface
+        connectTutorialReason = hasPairedBluetoothDevice ? .unreachable : .notPaired
+        if surface == .menuBar {
+            withAnimation(.snappy(duration: 0.22)) {
+                showMenuBarConnectGuide = true
+            }
+        } else {
+            showConnectTutorialSheet = true
+        }
+    }
+
+    func dismissConnectTutorial() {
+        showConnectTutorialSheet = false
+        withAnimation(.snappy(duration: 0.2)) {
+            showMenuBarConnectGuide = false
+        }
+    }
+
+    func openBluetoothSettings() {
+        probe?.openBluetoothSettings()
     }
 
     func toggleDeviceHandoff(from surface: AlertSurface = .studio) {
         if !handoffSuppressed {
             requestGuardedAction(.handoffToPhone, from: surface)
         } else {
+            lastConnectSurface = surface
             probe?.toggleDeviceOwnership()
         }
     }

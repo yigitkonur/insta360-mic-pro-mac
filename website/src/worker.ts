@@ -7,13 +7,13 @@ const RELEASES_LATEST_URL = `https://github.com/${REPO}/releases/latest`;
 const ALLOWED_DMG_PREFIX = `https://github.com/${REPO}/releases/download/`;
 
 const FALLBACK_RELEASE: LatestReleaseMeta = {
-  version: '1.1.0',
-  tag: 'v1.1.0',
-  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.1.0/Mic-Pro-Powerpack-v1.1.0.dmg`,
-  dmgFilename: 'Mic-Pro-Powerpack-v1.1.0.dmg',
+  version: '1.2.0',
+  tag: 'v1.2.0',
+  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.2.0/Mic-Pro-Powerpack-v1.2.0.dmg`,
+  dmgFilename: 'Mic-Pro-Powerpack-v1.2.0.dmg',
   dmgSizeBytes: 0,
-  dmgSizeLabel: '5.4 MB',
-  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.1.0`,
+  dmgSizeLabel: '5.0 MB',
+  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.2.0`,
   appcastUrl: `${SITE_ORIGIN}/appcast.xml`,
   publishedAt: '',
   source: 'fallback',
@@ -65,7 +65,7 @@ function isTrustedDmgUrl(url: unknown): url is string {
 
 async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v1.json`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v2.json`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);
@@ -176,7 +176,7 @@ async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta
     const toStore = new Response(JSON.stringify(finalMeta), {
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=300',
+        'Cache-Control': 'public, max-age=60',
       },
     });
     ctx.waitUntil(cache.put(cacheKey, toStore));
@@ -187,7 +187,7 @@ async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta
 
 async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v1.xml`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v2.xml`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);
@@ -224,7 +224,7 @@ async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response
 
   const headers = new Headers({
     'Content-Type': 'application/xml; charset=utf-8',
-    'Cache-Control': 'public, max-age=300, stale-while-revalidate=3600',
+    'Cache-Control': 'public, max-age=60, stale-while-revalidate=600',
     'X-Content-Type-Options': 'nosniff',
   });
 
@@ -249,7 +249,7 @@ export default {
         status: 302,
         headers: {
           Location: meta.dmgUrl,
-          'Cache-Control': 'public, max-age=300',
+          'Cache-Control': 'public, max-age=60',
         },
       });
     }
@@ -272,7 +272,7 @@ export default {
       const meta = await fetchLatestReleaseMeta(ctx);
       const headers = new Headers({
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=300, stale-while-revalidate=3600',
+        'Cache-Control': 'public, max-age=60, stale-while-revalidate=600',
         'X-Content-Type-Options': 'nosniff',
       });
       if (request.method === 'HEAD') {

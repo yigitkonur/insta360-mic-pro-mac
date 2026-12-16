@@ -378,16 +378,38 @@ struct SwiftUIOverviewView: View {
                         .tint(.teal)
                         .controlSize(.small)
                     } else if !store.bluetoothConnected {
-                        Button(store.handoffSuppressed ? "Return to Mac" : "Connect Microphone") {
+                        Button {
                             if store.handoffSuppressed {
                                 store.toggleDeviceHandoff(from: .studio)
                             } else {
                                 store.toggleBluetoothConnection(from: .studio)
                             }
+                        } label: {
+                            if store.bluetoothConnecting {
+                                HStack(spacing: 5) {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                    Text("Connecting…")
+                                }
+                            } else {
+                                Text(store.handoffSuppressed ? "Return to Mac" : "Connect Microphone")
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                         .disabled(store.busy)
+
+                        if !store.handoffSuppressed {
+                            Button {
+                                store.openConnectTutorial(from: .studio)
+                            } label: {
+                                Image(systemName: "questionmark.circle")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("How to power on and connect Mic Pro")
+                            .accessibilityLabel("Connection guide")
+                        }
                     }
 
                     Button {
@@ -422,12 +444,16 @@ struct SwiftUIOverviewView: View {
             return .green
         }
         if store.usbVolumeName != nil { return .teal }
+        if store.bluetoothConnecting { return .blue }
         return .secondary.opacity(0.45)
     }
 
     private var heroStatusTextColor: Color {
         if store.bluetoothConnected && (store.txCommon?.mute == true || store.internalRecording) {
             return .red
+        }
+        if !store.bluetoothConnected && store.bluetoothConnecting {
+            return .accentColor
         }
         return .secondary
     }
@@ -451,6 +477,9 @@ struct SwiftUIOverviewView: View {
         }
         if let usb = store.usbVolumeName {
             return "USB-C Drive Mounted (\(usb)) · Wireless audio paused while plugged in"
+        }
+        if store.bluetoothConnecting {
+            return "Connecting to Mic Pro over Bluetooth…"
         }
         return store.handoffSuppressed ? "Paused for Phone Use" : "Disconnected"
     }

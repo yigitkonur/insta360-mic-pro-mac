@@ -371,11 +371,20 @@ struct SwiftUISettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.teal)
             } else {
-                Button(store.handoffSuppressed ? "Return to Mac" : "Connect") {
+                Button {
                     if store.handoffSuppressed {
                         store.toggleDeviceHandoff(from: .studio)
                     } else {
                         store.toggleBluetoothConnection(from: .studio)
+                    }
+                } label: {
+                    if store.bluetoothConnecting {
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.mini)
+                            Text("Connecting…")
+                        }
+                    } else {
+                        Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
                     }
                 }
                 .buttonStyle(.borderedProminent)
