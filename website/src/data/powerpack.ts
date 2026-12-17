@@ -11,7 +11,7 @@ export const POWERPACK = {
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   dmgUrl: '/download',
-  dmgSizeLabel: '5.2 MB',
+  dmgSizeLabel: '5.4 MB',
   requirements: 'macOS 15+ · Apple Silicon',
   virtualMicName: 'Insta360 Mic Pro - 48 kHz Hi-Fi',
 } as const;
