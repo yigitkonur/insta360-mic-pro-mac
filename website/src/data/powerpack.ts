@@ -1,9 +1,9 @@
 export const POWERPACK = {
   name: 'Mic Pro Powerpack',
-  version: '1.2.0',
+  version: '1.3.0',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
-    'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear wireless voice, live controls, custom collar screen art, and cable-free recordings.',
+    'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear 48 kHz wireless voice with zero AirPods Max distortion, live controls, custom collar screen art, and cable-free recordings.',
   trademarkNotice:
     'Unofficial fan-made project. Mic Pro Powerpack was built purely for fun and shared free for fellow Mic Pro owners — with no affiliation, endorsement, or commercial interest with Insta360 (Arashi Vision Inc.). “Insta360” and “Mic Pro” are trademarks of their respective owners.',
   siteUrl: 'https://insta360micpro.com',
@@ -11,9 +11,9 @@ export const POWERPACK = {
   releaseUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   releaseNotesUrl: 'https://github.com/yigitkonur/insta360-mic-pro-mac/releases/latest',
   dmgUrl: '/download',
-  dmgSizeLabel: '5.0 MB',
+  dmgSizeLabel: '5.2 MB',
   requirements: 'macOS 15+ · Apple Silicon',
-  virtualMicName: 'Insta360 Mic Pro 48 kHz HD',
+  virtualMicName: 'Insta360 Mic Pro - 48 kHz Hi-Fi',
 } as const;
 
 export interface OnboardingStepSpec {
@@ -95,8 +95,8 @@ export const HOW_FACTS = [
   },
   {
     icon: 'driver',
-    title: 'Reverse-engineered & open',
-    body: 'Built cleanly on documented open-source research so macOS gets full voice, controls, and screen access without extra drivers.',
+    title: 'Zero AirPods distortion',
+    body: 'Bundles a signed 48 kHz virtual mic that installs in one click — keeping AirPods Max & Bluetooth headphones crystal clear with zero BlackHole setup.',
   },
   {
     icon: 'shield',
@@ -221,7 +221,7 @@ export const LOOP_STEPS = [
     label: 'Clear voice',
     pinClass: 'is-right at-n30',
     title: 'Sound like a studio mic in every app',
-    body: 'Choose Insta360 Mic Pro 48 kHz HD in Zoom, Meet, OBS, or Fast Talk. Your voice arrives crisp and full instead of tinny phone-call\u00a0audio.',
+    body: 'Choose Insta360 Mic Pro - 48 kHz Hi-Fi in Zoom, Meet, OBS, or Fast Talk. Your voice arrives crisp and full while your AirPods Max stay distortion-free.',
   },
   {
     id: 'controls',
@@ -374,12 +374,12 @@ export const FAQ_ITEMS = [
     a: 'No catch at all. Mic Pro Powerpack is free and open source on GitHub. It’s sponsored by Fast Talk — our Mac voice-typing app that works naturally with the Mic Pro’s clear wireless audio.',
   },
   {
-    q: 'Do I need the USB-C receiver or extra audio software?',
-    a: 'No. You can keep the chunky black USB-C receiver in your bag so nothing sticks out of your MacBook ports. Powerpack talks directly over built-in Bluetooth and works with Zoom, Meet, OBS, and Fast Talk out of the box.',
+    q: 'Do I need the USB-C receiver or third-party tools like BlackHole?',
+    a: 'No. You can keep the chunky black USB-C receiver in your bag so nothing sticks out of your MacBook ports. Powerpack bundles its own signed one-click 48 kHz Virtual Microphone so Zoom, Meet, OBS, and Fast Talk get full studio voice while AirPods Max stay completely distortion-free.',
   },
   {
     q: 'How does it work with Fast Talk for wireless dictation?',
-    a: 'For the best dictation experience on your Mac, turn on Clear Audio in Powerpack and select “Insta360 Mic Pro 48 kHz HD” inside Fast Talk. You can stand up, pace the room, and dictate cleanly into any Mac app.',
+    a: 'For the best dictation experience on your Mac, install the built-in 48 kHz Virtual Mic in Powerpack (it auto-selects “Insta360 Mic Pro - 48 kHz Hi-Fi” when your mic connects) and turn on Fast Talk Instant Mode. You can stand up, pace the room, and dictate cleanly into any Mac app.',
   },
   {
     q: 'How do I install Mic Pro Powerpack?',

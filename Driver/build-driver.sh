@@ -67,17 +67,25 @@ cat > "$DEST/Contents/Info.plist" <<PLIST
 PLIST
 
 # Sign with Developer ID Application if available (required by macOS Tahoe Gatekeeper for HAL plug-ins), else ad-hoc.
-SIGN_ID="${MICPRO_SIGN_ID:-${DEVELOPER_ID_APPLICATION:-}}"
-if [[ -z "$SIGN_ID" ]]; then
-  SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1 || true)
+SIGN_ID=""
+if [[ "${MICPRO_ADHOC:-0}" != "1" ]]; then
+  SIGN_ID="${MICPRO_SIGN_ID:-${DEVELOPER_ID_APPLICATION:-}}"
+  if [[ -z "$SIGN_ID" ]]; then
+    SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1 || true)
+  fi
+fi
+
+KEYCHAIN_ARGS=()
+if [[ -n "${MICPRO_KEYCHAIN:-}" ]]; then
+  KEYCHAIN_ARGS=(--keychain "$MICPRO_KEYCHAIN")
 fi
 
 if [[ -n "$SIGN_ID" ]]; then
   echo "Signing ${BUNDLE_NAME}.driver with: ${SIGN_ID}"
-  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$DEST"
+  codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" --sign "$SIGN_ID" "$DEST"
 else
   echo "Signing ${BUNDLE_NAME}.driver ad-hoc (set DEVELOPER_ID_APPLICATION for distribution)"
-  codesign --force --sign - "$DEST"
+  codesign --force --sign - --timestamp=none "$DEST"
 fi
 codesign --verify --strict "$DEST"
 

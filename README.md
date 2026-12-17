@@ -43,7 +43,7 @@ out of the box, pairing an insta360 mic pro straight to your mac over bluetooth 
 | feature | stock macos bluetooth | mic pro powerpack |
 |---|---|---|
 | **wireless audio quality** | crunchy 16 khz hfp phone audio | **receiver-free 48 khz / 96 kbps lc3 hd audio** straight over bluetooth |
-| **zoom / meet / discord / obs** | stuck on 16 khz hfp (or install blackhole) | **built-in macos core audio tap virtual mic** (`Insta360 Mic Pro 48 kHz HD`) — zero drivers |
+| **zoom / meet / discord / obs** | stuck on 16 khz hfp & distorts airpods max | **bundled universal coreaudio hal virtual mic** (`Insta360 Mic Pro - 48 kHz Hi-Fi`) — one-click install, zero blackhole, zero airpods distortion |
 | **live tx dsp settings** | none (grab your phone) | **all 18 live settings** — mute, rec, gain, nr, voice tone, pickup pattern, 32-bit float, low-cut, led, haptics |
 | **6-color e-ink screen** | frozen unless you use the mobile app | **live on-device sync + photo / badge / qr composer + ai prompt-to-e-ink art** with auto backup & restore |
 | **onboard recordings** | plug in usb-c cable | **browse & pull recordings over bluetooth only** (including fw 2.2.0.4+ ble wav→ogg transcode) |
@@ -51,13 +51,13 @@ out of the box, pairing an insta360 mic pro straight to your mac over bluetooth 
 
 ---
 
-## 48 khz wireless hd audio + zero-driver virtual mic
+## 48 khz wireless hd audio + real coreaudio virtual mic (zero airpods distortion)
 
 no usb-c receiver. no blackhole. no rogue audio kernel extensions.
 
-mic pro powerpack opens the transmitter's hidden bluetooth rfcomm port 12 (`FC EF FD F1`), decodes the full-bandwidth **48 khz / 96 kbps lc3** stream in real time using bundled apache-2.0 `liblc3`, and uses apple's native **core audio process taps** api (`AudioHardwareCreateProcessTap`) to expose a system-wide microphone called **`Insta360 Mic Pro 48 kHz HD`**.
+mic pro powerpack opens the transmitter's hidden bluetooth rfcomm port 12 (`FC EF FD F1`), decodes the full-bandwidth **48 khz / 96 kbps lc3** stream on a dedicated real-time queue using bundled apache-2.0 `liblc3`, and feeds its own signed, universal MIT **CoreAudio HAL AudioServerPlugIn** (`MicProHiFiAudio.driver`) to expose a true system-wide input-only microphone called **`Insta360 Mic Pro - 48 kHz Hi-Fi`**.
 
-flip the switch once and pick **`Insta360 Mic Pro 48 kHz HD`** inside zoom, google meet, chrome, discord, obs, or quicktime. you also get instant headphone live monitoring, quick 48 khz wav test clips with waveform playback, and active-mic guardrails so you never accidentally hijack a live call.
+install once with one click and pick **`Insta360 Mic Pro - 48 kHz Hi-Fi`** inside fast talk, zoom, google meet, chrome, discord, obs, or quicktime — your airpods max stay crisp in stereo a2dp with zero bluetooth distortion. you also get **smart ready** + **fast talk instant** wake modes, always-on **hear myself** & **record 5s test**, and a built-in **16 khz vs 48 khz** / dual-mic **compare quality** studio with live `vDSP` fft spectrum curves.
 
 <div align="center">
 <img src="docs/media/hd-audio-live.gif" alt="live 48 khz lc3 hd audio stream and native core audio tap virtual mic" width="880" />

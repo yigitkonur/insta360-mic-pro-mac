@@ -7,13 +7,13 @@ const RELEASES_LATEST_URL = `https://github.com/${REPO}/releases/latest`;
 const ALLOWED_DMG_PREFIX = `https://github.com/${REPO}/releases/download/`;
 
 const FALLBACK_RELEASE: LatestReleaseMeta = {
-  version: '1.2.0',
-  tag: 'v1.2.0',
-  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.2.0/Mic-Pro-Powerpack-v1.2.0.dmg`,
-  dmgFilename: 'Mic-Pro-Powerpack-v1.2.0.dmg',
+  version: '1.3.0',
+  tag: 'v1.3.0',
+  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.3.0/Mic-Pro-Powerpack-v1.3.0.dmg`,
+  dmgFilename: 'Mic-Pro-Powerpack-v1.3.0.dmg',
   dmgSizeBytes: 0,
-  dmgSizeLabel: '5.0 MB',
-  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.2.0`,
+  dmgSizeLabel: '5.2 MB',
+  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.3.0`,
   appcastUrl: `${SITE_ORIGIN}/appcast.xml`,
   publishedAt: '',
   source: 'fallback',
@@ -65,7 +65,7 @@ function isTrustedDmgUrl(url: unknown): url is string {
 
 async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v2.json`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v3.json`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);
@@ -185,9 +185,53 @@ async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta
   return finalMeta;
 }
 
+async function fetchValidAppcastXml(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'MicProPowerpack-SparkleProxy/1.3',
+        Accept: 'application/xml, text/xml;q=0.9, */*;q=0.1',
+      },
+    });
+    if (!res.ok) return null;
+    const xml = await res.text();
+    if (!xml.includes('<rss') || !xml.includes('sparkle:edSignature=')) return null;
+    return xml;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAppcastViaGitHubApi(): Promise<string | null> {
+  try {
+    const apiRes = await fetch(GITHUB_API_LATEST, {
+      headers: {
+        'User-Agent': 'MicProPowerpack-SparkleProxy/1.3',
+        Accept: 'application/vnd.github+json',
+      },
+    });
+    if (!apiRes.ok) return null;
+    const gh = (await apiRes.json()) as {
+      assets?: Array<{ name?: string; browser_download_url?: string }>;
+    };
+    const asset = gh.assets?.find(
+      (a) =>
+        a.name === 'appcast.xml' &&
+        typeof a.browser_download_url === 'string' &&
+        a.browser_download_url.startsWith(ALLOWED_DMG_PREFIX),
+    );
+    if (!asset?.browser_download_url) return null;
+    return fetchValidAppcastXml(asset.browser_download_url);
+  } catch {
+    return null;
+  }
+}
+
 async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v2.xml`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v3.xml`, { method: 'GET' });
+  const lastGoodKey = new Request(`${SITE_ORIGIN}/__cache/appcast-lastgood-v3.xml`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);
@@ -199,24 +243,28 @@ async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response
     }
   }
 
-  const upstream = await fetch(LATEST_APPCAST_URL, {
-    redirect: 'follow',
-    headers: {
-      'User-Agent': 'MicProPowerpack-SparkleProxy/1.1',
-      Accept: 'application/xml, text/xml;q=0.9, */*;q=0.1',
-    },
-  });
-
-  if (!upstream.ok) {
-    return new Response('Upstream Sparkle appcast is temporarily unavailable.', {
-      status: 502,
-      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
+  let xml = await fetchValidAppcastXml(LATEST_APPCAST_URL);
+  if (!xml) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    xml = await fetchValidAppcastXml(LATEST_APPCAST_URL);
+  }
+  if (!xml) {
+    xml = await fetchAppcastViaGitHubApi();
   }
 
-  const xml = await upstream.text();
-  if (!xml.includes('<rss') || !xml.includes('sparkle:edSignature=')) {
-    return new Response('Upstream Sparkle appcast failed validation.', {
+  if (!xml) {
+    if (cache) {
+      const stale = await cache.match(lastGoodKey);
+      if (stale) {
+        const staleHeaders = new Headers(stale.headers);
+        staleHeaders.set('Cache-Control', 'public, max-age=30');
+        if (request.method === 'HEAD') {
+          return new Response(null, { status: 200, headers: staleHeaders });
+        }
+        return new Response(await stale.text(), { status: 200, headers: staleHeaders });
+      }
+    }
+    return new Response('Upstream Sparkle appcast is temporarily unavailable.', {
       status: 502,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     });
@@ -231,6 +279,9 @@ async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response
   const response = new Response(xml, { status: 200, headers });
   if (cache) {
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    const lastGoodHeaders = new Headers(headers);
+    lastGoodHeaders.set('Cache-Control', 'public, max-age=86400');
+    ctx.waitUntil(cache.put(lastGoodKey, new Response(xml, { status: 200, headers: lastGoodHeaders })));
   }
   if (request.method === 'HEAD') {
     return new Response(null, { status: 200, headers });

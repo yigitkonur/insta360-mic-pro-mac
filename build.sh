@@ -22,6 +22,8 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUN
 MICPRO_DRIVER_VERSION="${micpro_app_version}" \
 MICPRO_DRIVER_BUILD="${micpro_build_number}" \
 MICPRO_SIGN_ID="${MICPRO_SIGN_IDENTITY:-}" \
+MICPRO_KEYCHAIN="${MICPRO_KEYCHAIN:-}" \
+MICPRO_ADHOC="${MICPRO_ADHOC:-0}" \
   ./Driver/build-driver.sh
 ditto "build/MicProHiFiAudio.driver" "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
 
