@@ -1,6 +1,6 @@
 export const POWERPACK = {
   name: 'Mic Pro Powerpack',
-  version: '1.3.0',
+  version: '1.3.1',
   tagline: 'Use your Insta360 Mic Pro on Mac without the receiver.',
   description:
     'Unofficial, fan-made free Mac app for Insta360 Mic Pro. Built by reverse-engineering the mic’s Bluetooth protocols so you can leave the USB-C receiver in your bag and get clear 48 kHz wireless voice with zero AirPods Max distortion, live controls, custom collar screen art, and cable-free recordings.',

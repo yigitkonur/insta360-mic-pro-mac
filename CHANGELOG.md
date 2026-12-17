@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 · Swift 6 Concurrency Hardening, Click-Free Audio & Native macOS UI Polish
+
+- **Click-free real-time audio & rock-solid Bluetooth sessions**: upgraded `LockFreeAudioRing` to strict single-writer SPSC atomics with 5 ms anti-click fades on both stereo virtual mic and mono **Hear Myself** paths, fixed a 4.5s timeout hang in **Compare Quality**, prevented concurrent Port 10 writes from clobbering active commands or leaking continuations, and guarded 48 kHz RFCOMM Port 12 sessions against stale channel callbacks.
+- **Native macOS Tahoe UI & HIG polish**: eliminated unreadable disabled prominent blue buttons across all 8 views, fixed E-Ink Studio dock clipping when the Display Inspector is open (`ViewThatFits`), gave **Settings** adaptive per-tab window sizing so **Check for Updates…** never clips and tabs never leave empty voids, upgraded **Battery** to an isolated 24-hour Swift Chart with hover inspection, added clear offline banners/copy in **HD Audio** & **Compare Quality**, and added reliable `Space` / `←` / `→` keyboard controls to the waveform player.
+- **Zero-warning active Swift 6 concurrency & modular architecture**: decomposed the monolithic `SwiftUIStore` into focused domain modules, moved 18 Hz live audio meters into isolated leaf views, replaced repeating raw timers with thread-safe `WeakRunLoopTimer` + deterministic `deinit` cleanup, and reached zero Swift 6 strict-concurrency warnings across all active runtime and SwiftUI files.
+
 ## 1.3.0 · Real 48 kHz CoreAudio Virtual Mic, AirPods Max Fix & Quality Studio
 
 - **True system-wide 48 kHz Virtual Microphone (`Insta360 Mic Pro - 48 kHz Hi-Fi`)**: replaced the legacy Core Audio Process Tap workaround with a signed, notarized, universal MIT CoreAudio HAL plug-in (`MicProHiFiAudio.driver`) bundled inside the app with one-click install/update/uninstall. Appears as a pure input-only 48 kHz microphone across Fast Talk, Zoom, Meet, Discord, OBS, and QuickTime — zero Screen Recording prompts, zero speaker clutter, and verified glitch-free across macOS 26 Tahoe 192-frame Bluetooth IO cycles.

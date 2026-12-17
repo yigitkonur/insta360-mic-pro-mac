@@ -1,0 +1,8 @@
+# Driver — CoreAudio HAL Plug-In Rules
+
+- **Topology invariant**: Expose exactly two devices — public input-only mic (`Insta360 Mic Pro - 48 kHz Hi-Fi`, `hidden=0`, `inStreams=1`, `outStreams=0`, `canDefIn=1`) and hidden output feeder (`hidden=1`, `inStreams=0`, `outStreams=1`). Never expose a public output stream that clutters macOS Sound Output or disturbs AirPods Max A2DP.
+- **macOS 26 Tahoe fractional `mSampleTime`**: Bluetooth-active cycles run at 192 frames against a 512-frame zero-timestamp period, yielding fractional `mSampleTime`. Always quantize with `llround` (`MicProAudioCore.c`) — never reject fractional deltas or 50% of audio blocks drop to silence.
+- **Writer lock safety**: Wire `AudioServerPlugInDriverInterface.RemoveClient` to `MPReleaseClient` AND preserve 1.5s stale-writer takeover so an abrupt feeder crash never causes permanent `CoreAudio status 2003329396` lockout.
+- **Universal & signed**: Build universal `arm64 + x86_64` (`-mmacosx-version-min=15.0 -Wall -Wextra -Werror`). Respect `MICPRO_ADHOC=1` (ad-hoc sign in CI without keychain scans) and pass `--keychain "$MICPRO_KEYCHAIN"` when `MICPRO_KEYCHAIN` is set in release CI.
+- **Mandatory checks**: Always run `./Driver/build-driver.sh` (compiles & executes all 8 `test_driver` ASan/UBSan suites). After installing into `/Library/Audio/Plug-Ins/HAL/`, verify with `build/hal_probe inspect` (`Topology: PASS`) and `build/hal_probe loopback` (`440 Hz` recovered cleanly, RMS ~`0.354`).
+- **Default input defense**: `coreaudiod` reload loads HAL first (~0.6s) and Bluetooth HFP later (~1.5s), so macOS may reclaim Default Input to 16 kHz HFP — pair driver install/reload with multi-step default-input re-asserts in `MicProStore`.
