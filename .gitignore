@@ -21,3 +21,6 @@ website/dist/
 website/.wrangler/
 website/.verify-3d/
 website/.verify-site/
+
+.env
+website/.env
