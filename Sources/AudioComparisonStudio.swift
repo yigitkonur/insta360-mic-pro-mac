@@ -230,14 +230,19 @@ enum AudioSpectrumAnalyzer {
     }
 }
 
-// MARK: - CoreAudio Specific-Device Input Recorder (AVAudioEngine bound by AudioDeviceID)
+// MARK: - Raw CoreAudio IOProc Input Recorder (Reliable for 16 kHz BT HFP & Built-in Mics)
 
 private final class CoreAudioInputRecorder {
-    private var engine: AVAudioEngine?
+    private var deviceID: AudioDeviceID = kAudioObjectUnknown
+    private var ioProcID: AudioDeviceIOProcID?
     private var outputFile: AVAudioFile?
-    private var stopTimer: Timer?
-    private var progressTimer: Timer?
-    private var startedAt: Date?
+    private var monoFormat: AVAudioFormat?
+    private var streamASBD = AudioStreamBasicDescription()
+    private var watchTimer: Timer?
+    private var targetDuration: TimeInterval = 5.0
+    private var createdAt = Date()
+    private var firstAudioAt: Date?
+    private var capturedSamples: Int = 0
     private var onProgress: ((Double) -> Void)?
     private var onFinished: ((Result<URL, Error>) -> Void)?
     private var finished = false
@@ -251,42 +256,51 @@ private final class CoreAudioInputRecorder {
         onProgress: @escaping (Double) -> Void,
         onFinished: @escaping (Result<URL, Error>) -> Void
     ) {
+        self.deviceID = deviceID
+        self.targetDuration = durationSeconds
         self.onProgress = onProgress
         self.onFinished = onFinished
         self.recordedURL = outputURL
         self.finished = false
+        self.createdAt = Date()
+        self.firstAudioAt = nil
+        self.capturedSamples = 0
 
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        guard let audioUnit = inputNode.audioUnit else {
-            finish(.failure(AudioRoutingError(message: "Could not access microphone audio unit.")))
-            return
-        }
-
-        var targetID = deviceID
-        let setStatus = AudioUnitSetProperty(
-            audioUnit,
-            kAudioOutputUnitProperty_CurrentDevice,
-            kAudioUnitScope_Global,
-            0,
-            &targetID,
-            UInt32(MemoryLayout<AudioDeviceID>.size)
+        // Query true native input ASBD directly from CoreAudio HAL (no AVAudioEngine tap fragility!)
+        var fmtAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamFormat,
+            mScope: kAudioObjectPropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
         )
-        if setStatus != noErr {
-            finish(.failure(AudioRoutingError(message: "Could not select comparison microphone (CoreAudio status \(setStatus)). Check Microphone permission in System Settings.")))
+        var asbd = AudioStreamBasicDescription()
+        var asbdSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        var fmtStatus = AudioObjectGetPropertyData(deviceID, &fmtAddr, 0, nil, &asbdSize, &asbd)
+        if fmtStatus != noErr || asbd.mSampleRate <= 0 {
+            // Fallback: inspect nominal sample rate
+            var srAddr = AudioRouting.address(kAudioDevicePropertyNominalSampleRate)
+            var sr: Float64 = 16_000
+            var srSize = UInt32(MemoryLayout<Float64>.size)
+            _ = AudioObjectGetPropertyData(deviceID, &srAddr, 0, nil, &srSize, &sr)
+            asbd.mSampleRate = sr > 0 ? sr : 16_000
+            asbd.mFormatID = kAudioFormatLinearPCM
+            asbd.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
+            asbd.mChannelsPerFrame = 1
+            asbd.mBitsPerChannel = 32
+            asbd.mBytesPerFrame = 4
+            asbd.mBytesPerPacket = 4
+            asbd.mFramesPerPacket = 1
+            fmtStatus = noErr
+        }
+        guard fmtStatus == noErr, asbd.mSampleRate > 0 else {
+            finish(.failure(AudioRoutingError(message: "Could not read audio format from the comparison microphone.")))
             return
         }
+        self.streamASBD = asbd
 
-        let hwFormat = inputNode.outputFormat(forBus: 0)
-        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
-            finish(.failure(AudioRoutingError(message: "Selected microphone returned an invalid audio format. Grant Microphone permission in System Settings → Privacy & Security → Microphone.")))
-            return
-        }
-
-        // Write clean mono Float32 WAV at the device's true native sample rate (so 16 kHz stays genuinely 16 kHz!)
+        let sampleRate = asbd.mSampleRate
         let monoSettings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: hwFormat.sampleRate,
+            AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 32,
             AVLinearPCMIsFloatKey: true,
@@ -295,72 +309,150 @@ private final class CoreAudioInputRecorder {
         ]
 
         try? FileManager.default.removeItem(at: outputURL)
-        let wavFile: AVAudioFile
         do {
-            wavFile = try AVAudioFile(forWriting: outputURL, settings: monoSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
+            self.outputFile = try AVAudioFile(forWriting: outputURL, settings: monoSettings, commonFormat: .pcmFormatFloat32, interleaved: false)
         } catch {
             finish(.failure(error))
             return
         }
-        self.outputFile = wavFile
+        guard let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false) else {
+            finish(.failure(AudioRoutingError(message: "Could not create mono capture format.")))
+            return
+        }
+        self.monoFormat = fmt
 
-        guard let monoFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: hwFormat.sampleRate, channels: 1, interleaved: false) else {
-            finish(.failure(AudioRoutingError(message: "Could not allocate mono capture format.")))
+        var createdProc: AudioDeviceIOProcID?
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        let cStatus = AudioDeviceCreateIOProcID(
+            deviceID,
+            { _, _, inInputData, _, _, _, clientData -> OSStatus in
+                guard let clientData else { return noErr }
+                let rec = Unmanaged<CoreAudioInputRecorder>.fromOpaque(clientData).takeUnretainedValue()
+                rec.handleInputBufferList(inInputData)
+                return noErr
+            },
+            selfPtr,
+            &createdProc
+        )
+        guard cStatus == noErr, let validProc = createdProc else {
+            finish(.failure(AudioRoutingError(message: "Could not attach CoreAudio recorder (status \(cStatus)). Check Microphone permission in System Settings.")))
+            return
+        }
+        self.ioProcID = validProc
+
+        let startStatus = AudioDeviceStart(deviceID, validProc)
+        guard startStatus == noErr else {
+            _ = AudioDeviceDestroyIOProcID(deviceID, validProc)
+            self.ioProcID = nil
+            finish(.failure(AudioRoutingError(message: "Could not start comparison microphone capture (status \(startStatus)).")))
             return
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
-            guard let self else { return }
-            let frames = Int(buffer.frameLength)
-            guard frames > 0, let src = buffer.floatChannelData?[0] else { return }
-            guard let monoBuf = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(frames)),
-                  let dst = monoBuf.floatChannelData?[0] else { return }
-            monoBuf.frameLength = AVAudioFrameCount(frames)
-            if hwFormat.channelCount == 1 {
-                memcpy(dst, src, frames * MemoryLayout<Float>.size)
-            } else if let ch1 = buffer.floatChannelData?[1] {
-                for i in 0..<frames {
-                    dst[i] = (src[i] + ch1[i]) * 0.5
+        let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
+            guard let self, !self.finished else { return }
+            let now = Date()
+            if let audioStart = self.firstAudioAt {
+                let elapsed = now.timeIntervalSince(audioStart)
+                let p = min(1.0, max(0.0, elapsed / self.targetDuration))
+                self.onProgress?(p)
+                if elapsed >= self.targetDuration {
+                    self.stopAndComplete()
                 }
             } else {
-                memcpy(dst, src, frames * MemoryLayout<Float>.size)
+                // Bluetooth HFP eSCO can take ~1-2s to spin up before first audio block arrives.
+                let waitElapsed = now.timeIntervalSince(self.createdAt)
+                if waitElapsed >= 4.5 {
+                    self.cancel()
+                    self.finish(.failure(AudioRoutingError(message: "Comparison microphone delivered no audio. Check Microphone permission in System Settings.")))
+                }
             }
-            self.fileQueue.async {
-                try? self.outputFile?.write(from: monoBuf)
+        }
+        self.watchTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func handleInputBufferList(_ ablPtr: UnsafePointer<AudioBufferList>) {
+        let abl = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: ablPtr))
+        guard let firstBuf = abl.first, let raw = firstBuf.mData, firstBuf.mDataByteSize > 0 else { return }
+
+        let isFloat = (streamASBD.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        let isSignedInt = (streamASBD.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
+        let isNonInterleaved = (streamASBD.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+        let bits = streamASBD.mBitsPerChannel
+        let channels = max(1, Int(firstBuf.mNumberChannels))
+
+        var mono: [Float] = []
+        if isFloat && bits == 32 {
+            let totalFloats = Int(firstBuf.mDataByteSize) / MemoryLayout<Float>.size
+            let fPtr = raw.assumingMemoryBound(to: Float.self)
+            if isNonInterleaved || channels == 1 {
+                mono = Array(UnsafeBufferPointer(start: fPtr, count: totalFloats))
+                if isNonInterleaved && abl.count > 1, let raw1 = abl[1].mData {
+                    let fPtr1 = raw1.assumingMemoryBound(to: Float.self)
+                    let n = min(totalFloats, Int(abl[1].mDataByteSize) / MemoryLayout<Float>.size)
+                    for i in 0..<n { mono[i] = (mono[i] + fPtr1[i]) * 0.5 }
+                }
+            } else {
+                let frames = totalFloats / channels
+                mono.reserveCapacity(frames)
+                for i in 0..<frames {
+                    var sum: Float = 0
+                    for c in 0..<channels { sum += fPtr[i * channels + c] }
+                    mono.append(sum / Float(channels))
+                }
+            }
+        } else if isSignedInt && bits == 16 {
+            let totalInts = Int(firstBuf.mDataByteSize) / MemoryLayout<Int16>.size
+            let iPtr = raw.assumingMemoryBound(to: Int16.self)
+            let frames = totalInts / channels
+            mono.reserveCapacity(frames)
+            for i in 0..<frames {
+                var sum: Float = 0
+                for c in 0..<channels { sum += Float(iPtr[i * channels + c]) / 32768.0 }
+                mono.append(sum / Float(channels))
+            }
+        } else if isSignedInt && bits == 32 {
+            let totalInts = Int(firstBuf.mDataByteSize) / MemoryLayout<Int32>.size
+            let iPtr = raw.assumingMemoryBound(to: Int32.self)
+            let frames = totalInts / channels
+            mono.reserveCapacity(frames)
+            for i in 0..<frames {
+                var sum: Float = 0
+                for c in 0..<channels { sum += Float(iPtr[i * channels + c]) / Float(Int32.max) }
+                mono.append(sum / Float(channels))
             }
         }
 
-        do {
-            try engine.start()
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            finish(.failure(error))
-            return
+        guard !mono.isEmpty else { return }
+        fileQueue.async { [weak self] in
+            guard let self, let file = self.outputFile, let fmt = self.monoFormat else { return }
+            guard let pcm = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(mono.count)),
+                  let dst = pcm.floatChannelData?[0] else { return }
+            pcm.frameLength = AVAudioFrameCount(mono.count)
+            mono.withUnsafeBufferPointer { src in
+                if let base = src.baseAddress {
+                    memcpy(dst, base, mono.count * MemoryLayout<Float>.size)
+                }
+            }
+            try? file.write(from: pcm)
+            self.capturedSamples += mono.count
+            if self.firstAudioAt == nil {
+                DispatchQueue.main.async { [weak self] in
+                    if self?.firstAudioAt == nil { self?.firstAudioAt = Date() }
+                }
+            }
         }
-
-        self.engine = engine
-        self.startedAt = Date()
-
-        let pTimer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self, let start = self.startedAt else { return }
-            let p = min(1.0, max(0.0, Date().timeIntervalSince(start) / durationSeconds))
-            self.onProgress?(p)
-        }
-        progressTimer = pTimer
-        RunLoop.main.add(pTimer, forMode: .common)
-
-        let sTimer = Timer(timeInterval: durationSeconds, repeats: false) { [weak self] _ in
-            self?.stopAndComplete()
-        }
-        stopTimer = sTimer
-        RunLoop.main.add(sTimer, forMode: .common)
     }
 
     func cancel() {
-        stopTimers()
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        watchTimer?.invalidate()
+        watchTimer = nil
+        if let proc = ioProcID, deviceID != kAudioObjectUnknown {
+            _ = AudioDeviceStop(deviceID, proc)
+            _ = AudioDeviceDestroyIOProcID(deviceID, proc)
+        }
+        ioProcID = nil
+        deviceID = kAudioObjectUnknown
         fileQueue.sync {
             outputFile = nil
         }
@@ -368,29 +460,31 @@ private final class CoreAudioInputRecorder {
     }
 
     private func stopAndComplete() {
-        stopTimers()
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        watchTimer?.invalidate()
+        watchTimer = nil
+        if let proc = ioProcID, deviceID != kAudioObjectUnknown {
+            _ = AudioDeviceStop(deviceID, proc)
+            _ = AudioDeviceDestroyIOProcID(deviceID, proc)
+        }
+        ioProcID = nil
+        deviceID = kAudioObjectUnknown
+        var total = 0
         fileQueue.sync {
-            outputFile = nil
+            total = self.capturedSamples
+            self.outputFile = nil
         }
-        if let url = recordedURL {
-            finish(.success(url))
+        guard total > 1024, let url = recordedURL else {
+            finish(.failure(AudioRoutingError(message: "Captured clip was empty. Check Microphone permission and speak during the test.")))
+            return
         }
-    }
-
-    private func stopTimers() {
-        stopTimer?.invalidate()
-        stopTimer = nil
-        progressTimer?.invalidate()
-        progressTimer = nil
+        finish(.success(url))
     }
 
     private func finish(_ result: Result<URL, Error>) {
         guard !finished else { return }
         finished = true
-        stopTimers()
+        watchTimer?.invalidate()
+        watchTimer = nil
         let cb = onFinished
         onFinished = nil
         DispatchQueue.main.async {
@@ -725,18 +819,29 @@ final class AudioComparisonStudio {
                         self.errorMessage = err.localizedDescription
                         self.phase = .idle
                     case .success:
-                        self.phase = .switchingToB(message: "Switching Mic Pro to 48 kHz Hi-Fi wireless mode…")
-                        // Give Mic Pro DSP 0.7s to release HFP eSCO cleanly before opening RFCOMM Port 12.
-                        try? await Task.sleep(nanoseconds: 750_000_000)
-                        guard case .switchingToB = self.phase else { return }
-                        self.captureLC3TakeB(store: store, urlB: urlB, duration: dur)
+                        // macOS bluetoothd holds Classic HFP eSCO open for ~2.5s after stopping Take A.
+                        // Wait cleanly with a live countdown so Mic Pro DSP releases HFP before opening Port 12.
+                        for sec in stride(from: 3, through: 1, by: -1) {
+                            self.phase = .switchingToB(message: "Releasing 16 kHz Bluetooth before 48 kHz take (\(sec)s)…")
+                            try? await Task.sleep(nanoseconds: 950_000_000)
+                            guard case .switchingToB = self.phase else { return }
+                        }
+                        // Wait up to 1.5s extra if CoreAudio still reports legacy mic running.
+                        let extraDeadline = Date().addingTimeInterval(1.5)
+                        while Date() < extraDeadline {
+                            let u = PowerMonitor.usage(maxAge: 0)
+                            if (u["mic_input_running"] as? Bool) != true { break }
+                            try? await Task.sleep(nanoseconds: 250_000_000)
+                            guard case .switchingToB = self.phase else { return }
+                        }
+                        self.captureLC3TakeB(store: store, urlB: urlB, duration: dur, retryRemaining: 1)
                     }
                 }
             }
         )
     }
 
-    private func captureLC3TakeB(store: MicProStore, urlB: URL, duration: TimeInterval) {
+    private func captureLC3TakeB(store: MicProStore, urlB: URL, duration: TimeInterval, retryRemaining: Int = 1) {
         guard let probe = store.probe else { return }
         if probe.lc3Session == nil { probe.lc3Session = LC3AudioSession(probe: probe) }
         store.wireBackendCallbacks()
@@ -756,10 +861,22 @@ final class AudioComparisonStudio {
                     t.invalidate()
                     self.lc3WatcherTimer = nil
                     if let err = session.lastError {
-                        self.errorMessage = err
-                        self.phase = .idle
+                        if retryRemaining > 0 {
+                            self.phase = .switchingToB(message: "Waiting for Mic Pro 48 kHz stream to wake…")
+                            try? await Task.sleep(nanoseconds: 1_500_000_000)
+                            guard case .switchingToB = self.phase else { return }
+                            self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, retryRemaining: retryRemaining - 1)
+                        } else {
+                            self.errorMessage = err
+                            self.phase = .idle
+                        }
                     } else if FileManager.default.fileExists(atPath: urlB.path) {
                         self.finalizeComparison(store: store)
+                    } else if retryRemaining > 0 {
+                        self.phase = .switchingToB(message: "Retrying 48 kHz capture…")
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        guard case .switchingToB = self.phase else { return }
+                        self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, retryRemaining: retryRemaining - 1)
                     } else {
                         self.errorMessage = "48 kHz clip did not receive audio frames. Make sure no other app is holding the legacy microphone."
                         self.phase = .idle

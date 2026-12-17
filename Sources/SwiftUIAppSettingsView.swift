@@ -41,11 +41,12 @@ struct MicProAppSettingsView: View {
                             Label("Installed (v\(ver))", systemImage: "checkmark.circle.fill")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.green)
-                        case .updateAvailable(let inst, let bund):
-                            Button("Update v\(inst) → v\(bund)") {
+                        case .updateAvailable(_, let bund):
+                            Button("Update Driver (\(bund))") {
                                 store.installVirtualMicDriver()
                             }
                             .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
                         case .installedNeedsReload:
                             Button("Reload Driver") {
                                 store.installVirtualMicDriver()

@@ -68,6 +68,19 @@ enum StudioSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum HDAudioSubTab: String, CaseIterable, Identifiable {
+    case studio = "studio"
+    case compare = "compare"
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .studio: return "48 kHz Mic"
+        case .compare: return "Compare Quality"
+        }
+    }
+}
+
 enum EInkCreatorMode: String, CaseIterable, Identifiable {
     case aiGenerate
     case photo
@@ -622,8 +635,24 @@ final class MicProStore {
     var lc3Active = false
     var lc3Opening = false
     var lc3Mode: LC3AudioSession.Mode = .idle
+    var lc3MonitorEnabled = false
+    var lc3OverlayRecording = false
     var lc3Elapsed: TimeInterval = 0
     var lc3TargetDuration: TimeInterval?
+    var hdAudioSubTab: HDAudioSubTab = .studio
+    var showPostInstallSoundCheck = false
+    private var userManuallySelectedLegacyInput = false
+
+    /// True when the 48 kHz voice meter should actively animate (an app is capturing, user is
+    /// listening in headphones, or a test clip is recording — NOT during quiet background standby).
+    var isAudioMeterVisuallyLive: Bool {
+        guard lc3Active && !lc3Opening else { return false }
+        return virtualMicClientRunning || lc3MonitorEnabled || lc3Mode == .recording || lc3OverlayRecording
+    }
+
+    var isRecording48kClip: Bool {
+        (lc3Active && lc3Mode == .recording) || lc3OverlayRecording
+    }
     var lc3Packets = 0
     var lc3Frames = 0
     var lc3CrcErrors = 0
@@ -1241,11 +1270,14 @@ final class MicProStore {
         liblc3Available = DynamicLC3Decoder.availableLibraryPath != nil
         liblc3Path = DynamicLC3Decoder.availableLibraryPath
         let wasActive = lc3Active
+        let wasOverlay = lc3OverlayRecording
         lc3Active = session.active
         lc3Opening = session.opening
         lc3Mode = session.mode
+        lc3MonitorEnabled = session.monitorEnabled
+        lc3OverlayRecording = session.overlayRecordingActive
         lc3Elapsed = session.elapsedSeconds
-        lc3TargetDuration = session.targetDuration
+        lc3TargetDuration = session.overlayRecordingActive ? session.overlayTargetDuration : session.targetDuration
         lc3Packets = session.packetCount
         lc3Frames = session.frameCount
         lc3CrcErrors = session.crcErrors
@@ -1259,7 +1291,8 @@ final class MicProStore {
         }
         lc3LevelHistory = session.levelHistory
 
-        if session.active && session.mode == .recording && session.targetDuration != nil {
+        if (session.active && session.mode == .recording && session.targetDuration != nil) ||
+           (session.overlayRecordingActive && session.overlayTargetDuration != nil) {
             wasTimedRecordingActive = true
         }
 
@@ -1279,14 +1312,16 @@ final class MicProStore {
         if let saved = session.lastSavedURL, saved != lc3LastSavedURL {
             lc3LastSavedURL = saved
             refreshRecentTakes()
-            if wasActive && !session.active && wasTimedRecordingActive && session.frameCount > 0 {
+            let finishedStandalone = wasActive && !session.active && wasTimedRecordingActive && session.frameCount > 0
+            let finishedOverlay = wasOverlay && !session.overlayRecordingActive && wasTimedRecordingActive
+            if finishedStandalone || finishedOverlay {
                 wasTimedRecordingActive = false
                 if autoPlayTestClip {
                     wavPlayer.play(url: saved)
                     setToolbarStatus("Playing newly recorded 48 kHz clip")
                 }
             }
-        } else if !session.active {
+        } else if !session.active && !session.overlayRecordingActive {
             wasTimedRecordingActive = false
         }
     }
@@ -1316,11 +1351,15 @@ final class MicProStore {
                 guard let self else { return }
                 self.syncVirtualMicState()
                 self.refreshAudioDevices()
+                // Always bring the Studio window right back to the front after macOS SecurityAgent dismisses.
+                self.requestOpenStudio(section: .audio48k)
                 switch result {
                 case .success:
-                    self.setToolbarStatus("Installed “\(CoreAudioVirtualMic.deviceName)” driver", autoDismissSeconds: 4.5)
+                    self.userManuallySelectedLegacyInput = false
+                    self.showPostInstallSoundCheck = true
+                    self.setToolbarStatus("Installed “\(CoreAudioVirtualMic.deviceName)” — ready to test", autoDismissSeconds: 5.0)
                     if self.bluetoothConnected && self.virtualMicAutoDefaultInput {
-                        self.promoteHiFiAsDefaultInput(scheduleReasserts: false)
+                        self.promoteHiFiAsDefaultInput(scheduleReasserts: true)
                     }
                     self.maintainFastTalkInstantModeIfNeeded()
                 case .failure(let err):
@@ -1584,9 +1623,9 @@ final class MicProStore {
         // re-assert our 48 kHz Hi-Fi mic so AirPods Max never gets pulled into eSCO distortion.
         autoDefaultReassertTask?.cancel()
         autoDefaultReassertTask = Task { @MainActor [weak self] in
-            for delayNs in [UInt64(700_000_000), UInt64(1_600_000_000)] {
+            for delayNs in [UInt64(800_000_000), UInt64(1_400_000_000), UInt64(1_600_000_000)] {
                 try? await Task.sleep(nanoseconds: delayNs)
-                guard let self, !Task.isCancelled, self.bluetoothConnected, self.virtualMicAutoDefaultInput, self.driverState.isUsable else { return }
+                guard let self, !Task.isCancelled, self.bluetoothConnected, self.virtualMicAutoDefaultInput, self.driverState.isUsable, !self.userManuallySelectedLegacyInput, !self.comparisonStudio.phase.isRunning else { return }
                 self.refreshAudioDevices()
                 if self.isLegacyMicProUID(self.selectedInputUID) {
                     try? AudioRouting.select(uid: CoreAudioVirtualMic.deviceUID, direction: .input)
@@ -1674,8 +1713,8 @@ final class MicProStore {
     func refreshAudioDevices() {
         guard let all = try? AudioRouting.devices() else { return }
         inputDevices = all.filter { $0.inputChannels > 0 }
-        // Never allow routing monitor playback back into our own Virtual Microphone aggregate device.
-        outputDevices = all.filter { $0.outputChannels > 0 && $0.uid != CoreAudioVirtualMic.aggregateUID }
+        // Never allow routing monitor playback back into our own Virtual Microphone device.
+        outputDevices = all.filter { $0.outputChannels > 0 && $0.uid != CoreAudioVirtualMic.deviceUID }
         if let curIn = try? AudioRouting.current(.input),
            let match = inputDevices.first(where: { $0.id == curIn }) {
             selectedInputUID = match.uid
@@ -1684,9 +1723,27 @@ final class MicProStore {
            let match = outputDevices.first(where: { $0.id == curOut }) {
             selectedOutputUID = match.uid
         }
+        // Defend 48 kHz Hi-Fi default input if macOS coreaudiod automatically promoted legacy 16 kHz HFP
+        // after a Bluetooth reconnect or audio daemon restart.
+        if bluetoothConnected,
+           virtualMicAutoDefaultInput,
+           driverState.isUsable,
+           !userManuallySelectedLegacyInput,
+           !comparisonStudio.phase.isRunning,
+           isLegacyMicProUID(selectedInputUID),
+           inputDevices.contains(where: { $0.uid == CoreAudioVirtualMic.deviceUID }) {
+            try? AudioRouting.select(uid: CoreAudioVirtualMic.deviceUID, direction: .input)
+            if let curIn = try? AudioRouting.current(.input),
+               let match = inputDevices.first(where: { $0.id == curIn }) {
+                selectedInputUID = match.uid
+            }
+        }
     }
 
     func selectSystemAudio(uid: String, direction: AudioDirection) {
+        if direction == .input {
+            userManuallySelectedLegacyInput = isLegacyMicProUID(uid)
+        }
         do {
             try AudioRouting.select(uid: uid, direction: direction)
             let name = (direction == .input ? inputDevices : outputDevices).first(where: { $0.uid == uid })?.name ?? uid
@@ -1696,6 +1753,42 @@ final class MicProStore {
         } catch {
             presentStudioError(title: "Audio Switch Failed", message: error.localizedDescription)
         }
+    }
+
+    /// Unified "Hear Myself" toggle: works whether Virtual Mic is running or idle (zero disabled states).
+    func toggleHearMyself(from surface: AlertSurface = .studio) {
+        if lc3Active {
+            if lc3Mode == .monitoring && !virtualMicActive {
+                stopLC3Session()
+            } else {
+                setVirtualMicHearInHeadphones(!lc3MonitorEnabled)
+            }
+        } else {
+            startLC3Monitor(from: surface)
+        }
+    }
+
+    /// Unified "Record Test Clip" toggle: records directly on top of the active Virtual Mic stream
+    /// OR starts a standalone 48 kHz recording when idle (never grayed out while Virtual Mic runs!).
+    func toggleQuick48kRecord(from surface: AlertSurface = .studio) {
+        if lc3OverlayRecording {
+            probe?.lc3Session?.stopOverlayRecording()
+            syncLC3State()
+            return
+        }
+        if lc3Active && lc3Mode == .recording {
+            stopLC3Session()
+            return
+        }
+        if lc3Active {
+            if wavPlayer.isPlaying { wavPlayer.stop() }
+            let dur: TimeInterval? = lc3RecordDurationSeconds > 0 ? TimeInterval(lc3RecordDurationSeconds) : nil
+            wasTimedRecordingActive = dur != nil
+            probe?.lc3Session?.startOverlayRecording(seconds: dur)
+            syncLC3State()
+            return
+        }
+        startLC3Recording(from: surface)
     }
 
     // MARK: - Surface-Scoped Active-Mic Conflict Shield (Mic Guard)

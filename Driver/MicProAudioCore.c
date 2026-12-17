@@ -21,8 +21,10 @@ typedef struct {
 
 static MPFrame gFrames[MP_RING_FRAMES];
 static _Atomic uint64_t gWriter = 0; // 0 = no active writer; otherwise (clientID + 1)
+static _Atomic uint64_t gWriterLastActivity = 0;
 static uint64_t gAnchor = 0;
 static double gTicksPerFrame = 0.0;
+static uint64_t gStaleWriterTicks = 0;
 
 #ifdef MP_TEST
 extern uint64_t MPTestHostTime(void);
@@ -36,8 +38,10 @@ void MPInitialize(void) {
     mach_timebase_info_data_t tb;
     mach_timebase_info(&tb);
     gTicksPerFrame = 1e9 * (double)tb.denom / (double)tb.numer / MP_SAMPLE_RATE;
+    gStaleWriterTicks = (uint64_t)(1.5 * gTicksPerFrame * MP_SAMPLE_RATE);
     gAnchor = MPNow();
     atomic_store(&gWriter, 0);
+    atomic_store(&gWriterLastActivity, 0);
     for (uint32_t i = 0; i < MP_RING_FRAMES; ++i) {
         atomic_store(&gFrames[i].tag, UINT64_MAX);
         atomic_store(&gFrames[i].pcm, 0);
@@ -47,16 +51,39 @@ void MPInitialize(void) {
 int MPStartIO(uint32_t device, uint32_t client) {
     if (device == MP_INPUT_DEVICE) return 0;
     if (device != MP_WRITER_DEVICE) return -1;
-    uint64_t expected = 0;
     uint64_t desired = (uint64_t)client + 1;
-    if (atomic_compare_exchange_strong(&gWriter, &expected, desired)) return 0;
-    return expected == desired ? 0 : -1;
+    uint64_t now = MPNow();
+    uint64_t expected = 0;
+    if (atomic_compare_exchange_strong(&gWriter, &expected, desired)) {
+        atomic_store_explicit(&gWriterLastActivity, now, memory_order_relaxed);
+        return 0;
+    }
+    if (expected == desired) {
+        atomic_store_explicit(&gWriterLastActivity, now, memory_order_relaxed);
+        return 0;
+    }
+    // Safety net: if a previous writer exited uncleanly without StopIO/RemoveClient and has
+    // produced zero audio for >1.5s, allow the new producer to reclaim the writer slot cleanly.
+    uint64_t last = atomic_load_explicit(&gWriterLastActivity, memory_order_relaxed);
+    if (gStaleWriterTicks > 0 && now >= last && (now - last) >= gStaleWriterTicks) {
+        if (atomic_compare_exchange_strong(&gWriter, &expected, desired)) {
+            atomic_store_explicit(&gWriterLastActivity, now, memory_order_relaxed);
+            return 0;
+        }
+    }
+    return -1;
 }
 
 void MPStopIO(uint32_t device, uint32_t client) {
     if (device != MP_WRITER_DEVICE) return;
     uint64_t expected = (uint64_t)client + 1;
-    atomic_compare_exchange_strong(&gWriter, &expected, 0);
+    if (atomic_compare_exchange_strong(&gWriter, &expected, 0)) {
+        atomic_store_explicit(&gWriterLastActivity, 0, memory_order_relaxed);
+    }
+}
+
+void MPReleaseClient(uint32_t device, uint32_t client) {
+    MPStopIO(device, client);
 }
 
 void MPGetZeroTimeStamp(double *sample, uint64_t *host, uint64_t *seed) {
@@ -70,9 +97,9 @@ void MPGetZeroTimeStamp(double *sample, uint64_t *host, uint64_t *seed) {
 
 static bool sampleIndex(double time, uint32_t frames, int64_t *start) {
     if (!isfinite(time) || time < -(double)MP_RING_FRAMES || time > 9e15) return false;
-    double rounded = nearbyint(time);
-    if (fabs(time - rounded) > 0.001) return false;
-    *start = (int64_t)rounded;
+    // Round cleanly to nearest integer sample index: macOS 26 Tahoe Bluetooth-active IO cycles
+    // (e.g. 192 frames against 512-frame ZTS period) can pass small sub-sample fractional timestamps.
+    *start = (int64_t)llround(time);
     return frames <= MP_MAX_IO_FRAMES;
 }
 
@@ -95,6 +122,7 @@ void MPWrite(const float *src, uint32_t frames, double sampleTime, uint32_t clie
         atomic_load(&gWriter) != (uint64_t)client + 1 || !withinIOBudget()) {
         return;
     }
+    atomic_store_explicit(&gWriterLastActivity, MPNow(), memory_order_relaxed);
     for (uint32_t i = 0; i < frames; ++i) {
         int64_t t = first + i;
         if (t < 0) continue;

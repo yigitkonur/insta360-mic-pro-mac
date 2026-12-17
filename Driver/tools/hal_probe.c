@@ -104,7 +104,8 @@ static OSStatus writerProc(AudioObjectID dev, const AudioTimeStamp *now, const A
     UInt32 frames = outData->mBuffers[0].mDataByteSize / (2 * sizeof(float));
     double t0 = outTime->mSampleTime;
     for (UInt32 i = 0; i < frames; ++i) {
-        float s = 0.5f * sinf(2.0f * (float)M_PI * 440.0f * (float)(t0 + i) / 48000.0f);
+        double phase = 2.0 * M_PI * 440.0 * (t0 + (double)i) / 48000.0;
+        float s = (float)(0.5 * sin(phase));
         buf[i * 2] = s;
         buf[i * 2 + 1] = s;
     }

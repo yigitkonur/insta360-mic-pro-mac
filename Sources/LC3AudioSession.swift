@@ -20,6 +20,12 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private var parser = LC3PacketStream()
     private var decoder: DynamicLC3Decoder?
     private var wavWriter: WAVWriter?
+    private var overlayWavWriter: WAVWriter?
+    private var overlayOutputPath: String?
+    private var overlayStartedAt: Date?
+    private(set) var overlayRecordingActive = false
+    private(set) var overlayTargetDuration: TimeInterval?
+    private var overlayFrames = 0
     private var monitorRing: LockFreeAudioRing?
     private var audioEngine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
@@ -75,7 +81,11 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     var onLiveUpdate: (() -> Void)?
 
     var active: Bool { mode != .idle || opening }
+    var isRecordingAny: Bool { mode == .recording || overlayRecordingActive }
     var elapsedSeconds: TimeInterval {
+        if overlayRecordingActive, let start = overlayStartedAt {
+            return max(0, Date().timeIntervalSince(start))
+        }
         guard active, let startedAt = startedAt else { return 0 }
         return max(0, Date().timeIntervalSince(startedAt))
     }
@@ -152,6 +162,62 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         startCommon(id: nil, mode: .virtualMic, duration: nil, wavPath: nil, monitor: monitorInHeadphones, outputDeviceID: outputDeviceID)
     }
 
+    /// Records a 48 kHz WAV clip directly on top of an ALREADY-ACTIVE Virtual Mic / Monitor stream
+    /// without interrupting Zoom, Fast Talk, or Bluetooth.
+    func startOverlayRecording(seconds: TimeInterval?, outPath: String? = nil) {
+        guard active, !opening, !overlayRecordingActive else { return }
+        let resolvedPath: String
+        if let custom = outPath, !custom.isEmpty {
+            resolvedPath = (custom as NSString).expandingTildeInPath
+        } else {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            resolvedPath = projectRoot + "/recordings/lc3-48khz-\(stamp).wav"
+        }
+        do {
+            let writer = try WAVWriter(url: URL(fileURLWithPath: resolvedPath), sampleRate: 48_000, channels: 1)
+            decodeQueue.sync {
+                self.overlayWavWriter = writer
+                self.overlayFrames = 0
+            }
+            overlayOutputPath = resolvedPath
+            overlayStartedAt = Date()
+            overlayTargetDuration = seconds
+            overlayRecordingActive = true
+            lastError = nil
+            onLiveUpdate?()
+        } catch {
+            lastError = error.localizedDescription
+            onLiveUpdate?()
+        }
+    }
+
+    func stopOverlayRecording() {
+        guard overlayRecordingActive else { return }
+        var writeErr: String?
+        var capturedFrames = 0
+        decodeQueue.sync {
+            capturedFrames = self.overlayFrames
+            if let writer = self.overlayWavWriter {
+                do { try writer.finalize() }
+                catch { writeErr = error.localizedDescription }
+                self.overlayWavWriter = nil
+            }
+        }
+        overlayRecordingActive = false
+        overlayStartedAt = nil
+        overlayTargetDuration = nil
+        if let path = overlayOutputPath {
+            if capturedFrames == 0 {
+                try? FileManager.default.removeItem(atPath: path)
+            } else if writeErr == nil {
+                lastSavedURL = URL(fileURLWithPath: path)
+            }
+        }
+        overlayOutputPath = nil
+        if let writeErr { lastError = writeErr }
+        onLiveUpdate?()
+    }
+
     /// Dynamically toggles local headphone monitoring without dropping Bluetooth or the virtual mic stream.
     func setMonitorEnabled(_ enabled: Bool, outputDeviceID: AudioDeviceID? = nil) {
         if let outID = outputDeviceID {
@@ -226,8 +292,20 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
                     try? FileManager.default.removeItem(atPath: path)
                 }
             }
+            if let writer = overlayWavWriter {
+                _ = try? writer.finalize()
+                overlayWavWriter = nil
+                if overlayFrames == 0, let path = overlayOutputPath {
+                    try? FileManager.default.removeItem(atPath: path)
+                }
+            }
             decoder = nil
         }
+
+        overlayRecordingActive = false
+        overlayStartedAt = nil
+        overlayTargetDuration = nil
+        overlayOutputPath = nil
 
         stopAudioEngine()
 
@@ -471,6 +549,9 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         if mode == .recording, let started = startedAt, let dur = targetDuration, Date().timeIntervalSince(started) >= dur {
             stop()
         }
+        if overlayRecordingActive, let started = overlayStartedAt, let dur = overlayTargetDuration, Date().timeIntervalSince(started) >= dur {
+            stopOverlayRecording()
+        }
     }
 
     // MARK: - Pull-Based Low-Jitter Headphone Monitor (Only When Explicitly Enabled)
@@ -632,10 +713,18 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
                         }
                     }
 
-                    // 4. Optional 48 kHz WAV recorder
+                    // 4. Optional 48 kHz WAV recorder (standalone or live overlay while Virtual Mic runs)
                     if let writer = self.wavWriter {
                         do { try writer.append(samples: packetSamples) }
                         catch { wavFailure = error.localizedDescription }
+                    }
+                    if let overlayWriter = self.overlayWavWriter {
+                        do {
+                            try overlayWriter.append(samples: packetSamples)
+                            self.overlayFrames += packetSamples.count
+                        } catch {
+                            wavFailure = error.localizedDescription
+                        }
                     }
 
                     let stats = DynamicLC3Decoder.levelStats(samples: packetSamples)

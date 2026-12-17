@@ -67,7 +67,21 @@ int main(void) {
     MPRead(out, 256, 4096.0 + 1024.0);
     for (int i = 0; i < 256 * (int)MP_CHANNELS; ++i) assert(out[i] == 0.0f);
 
-    // 6. Clock continuity across 10-minute idle gap
+    // 6. Fractional sub-sample timestamps (e.g. 192-frame cycles) round cleanly with 100% continuity
+    float fracRead[512 * MP_CHANNELS];
+    MPWrite(src, 512, 8192.24, 101);
+    MPRead(fracRead, 512, 8191.82);
+    assert(memcmp(fracRead, src, sizeof(fracRead)) == 0);
+
+    // 7. RemoveClient releases writer lock cleanly + stale writer auto-takeover after >1.5s idle
+    MPReleaseClient(MP_WRITER_DEVICE, 101);
+    assert(MPStartIO(MP_WRITER_DEVICE, 200) == 0);
+    assert(MPStartIO(MP_WRITER_DEVICE, 201) != 0); // immediately busy
+    gFakeHostTime += secondsToTicks(2.0);
+    assert(MPStartIO(MP_WRITER_DEVICE, 201) == 0); // stale writer reclaimed cleanly!
+    MPStopIO(MP_WRITER_DEVICE, 201);
+
+    // 8. Clock continuity across 10-minute idle gap
     double s0 = 0, s1 = 0;
     uint64_t h0 = 0, h1 = 0, seed0 = 0, seed1 = 0;
     MPGetZeroTimeStamp(&s0, &h0, &seed0);
@@ -77,6 +91,6 @@ int main(void) {
     double expectedSamples = 600.0 * MP_SAMPLE_RATE;
     assert(fabs((s1 - s0) - expectedSamples) <= (double)MP_PERIOD_FRAMES);
 
-    printf("PASS: MicProAudioCore offline tests (ASan/UBSan) — all 6 suites green.\n");
+    printf("PASS: MicProAudioCore offline tests (ASan/UBSan) — all 8 suites green.\n");
     return 0;
 }

@@ -54,13 +54,19 @@ struct MicProStudioRootView: View {
             statusToolbarItem
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if store.lc3Active {
+                if store.isAudioMeterVisuallyLive {
                     Button(role: .destructive) {
-                        store.stopLC3Session()
+                        if store.lc3OverlayRecording {
+                            store.toggleQuick48kRecord(from: .studio)
+                        } else if store.lc3MonitorEnabled && store.virtualMicActive {
+                            store.setVirtualMicHearInHeadphones(false)
+                        } else {
+                            store.stopLC3Session()
+                        }
                     } label: {
                         Label("Stop 48 kHz", systemImage: "stop.circle.fill")
                     }
-                    .help("Stop active 48 kHz HD Audio session")
+                    .help("Stop active 48 kHz live monitor or recording")
                 }
 
                 if store.selectedSection != .eink && store.selectedSection != .recordings {
@@ -199,20 +205,20 @@ struct MicProStudioRootView: View {
     @ViewBuilder
     private func sidebarBadge(for section: StudioSection) -> some View {
         switch section {
-        case .audio48k where store.lc3Active && store.virtualMicActive:
-            Text(store.virtualMicClientRunning ? "48K LIVE" : (store.virtualMicWarmSecondsRemaining > 0 ? "WARM \(store.virtualMicWarmSecondsRemaining)s" : "48K"))
-                .font(.caption2.weight(.bold).monospacedDigit())
+        case .audio48k where store.isRecording48kClip:
+            Text("REC")
+                .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(store.virtualMicClientRunning ? Color.green : Color.accentColor, in: Capsule())
-        case .audio48k where store.lc3Active:
+                .background(Color.red, in: Capsule())
+        case .audio48k where store.virtualMicClientRunning || store.lc3MonitorEnabled:
             Text("LIVE")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(store.lc3Mode == .recording ? Color.red : Color.green, in: Capsule())
+                .background(store.virtualMicClientRunning ? Color.green : Color.accentColor, in: Capsule())
         case .audio48k where store.isMicActiveInOtherApp:
             Text("16K")
                 .font(.caption2.weight(.bold))

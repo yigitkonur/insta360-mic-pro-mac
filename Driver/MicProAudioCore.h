@@ -20,6 +20,7 @@
 void MPInitialize(void);
 int  MPStartIO(uint32_t device, uint32_t client);
 void MPStopIO(uint32_t device, uint32_t client);
+void MPReleaseClient(uint32_t device, uint32_t client);
 void MPGetZeroTimeStamp(double *sample, uint64_t *host, uint64_t *seed);
 void MPRead(float *dst, uint32_t frames, double sampleTime);
 void MPWrite(const float *src, uint32_t frames, double sampleTime, uint32_t client);

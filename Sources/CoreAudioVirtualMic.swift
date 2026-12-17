@@ -322,7 +322,12 @@ final class CoreAudioVirtualMic {
     static func bundleVersion(at url: URL) -> String? {
         let plistURL = url.appendingPathComponent("Contents/Info.plist")
         guard let dict = NSDictionary(contentsOf: plistURL) else { return nil }
-        return (dict["CFBundleShortVersionString"] as? String) ?? (dict["CFBundleVersion"] as? String)
+        let short = (dict["CFBundleShortVersionString"] as? String) ?? ""
+        let build = (dict["CFBundleVersion"] as? String) ?? ""
+        if !short.isEmpty && !build.isEmpty {
+            return "\(short) (\(build))"
+        }
+        return !short.isEmpty ? short : (build.isEmpty ? nil : build)
     }
 
     static func translateUIDToDevice(_ uid: String) -> AudioDeviceID {
@@ -426,6 +431,8 @@ final class CoreAudioVirtualMic {
                     self.lastError = err.localizedDescription
                     self.refreshDriverStatus()
                     self.onStateChange?()
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate(ignoringOtherApps: true)
                     completion(.failure(err))
                 }
             case .success:
@@ -444,6 +451,8 @@ final class CoreAudioVirtualMic {
                     guard let self else { return }
                     self.installingDriver = false
                     self.refreshDriverStatus()
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate(ignoringOtherApps: true)
                     if loaded {
                         self.lastError = nil
                         self.onStateChange?()
@@ -481,6 +490,8 @@ final class CoreAudioVirtualMic {
                 guard let self else { return }
                 self.installingDriver = false
                 self.refreshDriverStatus()
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
                 switch result {
                 case .success:
                     self.lastError = nil

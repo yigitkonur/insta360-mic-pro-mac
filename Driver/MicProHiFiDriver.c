@@ -580,9 +580,16 @@ static OSStatus destroyDevice(AudioServerPlugInDriverRef d, AudioObjectID id) {
     return validDriver(d) && isDevice(id) ? kAudioHardwareUnsupportedOperationError : kAudioHardwareBadObjectError;
 }
 
-static OSStatus clientChange(AudioServerPlugInDriverRef d, AudioObjectID id, const AudioServerPlugInClientInfo *client) {
+static OSStatus addClient(AudioServerPlugInDriverRef d, AudioObjectID id, const AudioServerPlugInClientInfo *client) {
     if (!validDriver(d) || !isDevice(id)) return kAudioHardwareBadObjectError;
     return client ? noErr : kAudioHardwareIllegalOperationError;
+}
+
+static OSStatus removeClient(AudioServerPlugInDriverRef d, AudioObjectID id, const AudioServerPlugInClientInfo *client) {
+    if (!validDriver(d) || !isDevice(id)) return kAudioHardwareBadObjectError;
+    if (!client) return kAudioHardwareIllegalOperationError;
+    MPReleaseClient(id, client->mClientID);
+    return noErr;
 }
 
 static OSStatus performChange(AudioServerPlugInDriverRef d, AudioObjectID id, UInt64 action, void *info) {
@@ -690,8 +697,8 @@ static AudioServerPlugInDriverInterface gInterface = {
     initialize,
     createDevice,
     destroyDevice,
-    clientChange,
-    clientChange,
+    addClient,
+    removeClient,
     performChange,
     abortChange,
     hasProperty,
