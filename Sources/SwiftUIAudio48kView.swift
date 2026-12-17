@@ -89,6 +89,10 @@ struct SwiftUIAudio48kView: View {
                     }
                     .padding(.vertical, 2)
                 }
+            } else if !store.bluetoothConnected {
+                Section {
+                    offlineBluetoothBanner
+                }
             } else if store.isMicActiveInOtherApp && !store.lc3Active {
                 Section {
                     HStack(spacing: 12) {
@@ -133,7 +137,22 @@ struct SwiftUIAudio48kView: View {
                     if store.lc3RecentTakes.count > 1 {
                         DisclosureGroup("Recent Clips (\(store.lc3RecentTakes.count))", isExpanded: $showRecentTakes) {
                             ForEach(store.lc3RecentTakes.prefix(5)) { take in
-                                recentTakeRow(take)
+                                RecentTakeRowView(
+                                    take: take,
+                                    isSelected: activePlayerURL == take.url,
+                                    isPlaying: store.isAudioPlaying && store.playingTakeURL == take.url,
+                                    onSelect: { selectedClipURL = take.url },
+                                    onTogglePlay: {
+                                        selectedClipURL = take.url
+                                        store.wavPlayer.toggle(url: take.url)
+                                    },
+                                    onReveal: { store.revealInFinder(take.url) },
+                                    onCopyPath: {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(take.url.path, forType: .string)
+                                        store.setToolbarStatus("Copied clip path")
+                                    }
+                                )
                             }
                         }
                         .disclosureGroupStyle(WholeRowDisclosureGroupStyle())
@@ -214,13 +233,10 @@ struct SwiftUIAudio48kView: View {
             Section {
                 DisclosureGroup("Driver & Stream Details", isExpanded: $showDriverAdvanced) {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 20) {
-                            metricCell("Driver", store.driverState.installedVersionText.map { "v\($0)" } ?? "Not installed")
-                            metricCell("Sample Rate", "48 kHz LC3")
-                            metricCell("Frames", "\(store.lc3Frames)")
-                            metricCell("Errors", "\(store.lc3CrcErrors + store.lc3DecodeErrors)")
-                            Spacer()
-                        }
+                        LC3StreamMetricsRow(
+                            liveMeter: store.liveMeter,
+                            driverVersion: store.driverState.installedVersionText.map { "v\($0)" } ?? "Not installed"
+                        )
 
                         if store.driverState.isInstalledOnDisk {
                             Divider()
@@ -250,6 +266,50 @@ struct SwiftUIAudio48kView: View {
         .formStyle(.grouped)
     }
 
+    // MARK: - Offline Bluetooth Banner
+
+    private var offlineBluetoothBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(store.handoffSuppressed ? "Microphone Switched to Phone" : "Microphone Disconnected")
+                    .font(.subheadline.weight(.semibold))
+                Text(
+                    store.handoffSuppressed
+                        ? "Return Mic Pro to this Mac to stream 48 kHz wireless audio or record test clips."
+                        : "Turn on your Mic Pro and connect over Bluetooth to audition or stream 48 kHz audio."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                if store.handoffSuppressed {
+                    store.toggleDeviceHandoff(from: .studio)
+                } else {
+                    store.toggleBluetoothConnection(from: .studio)
+                }
+            } label: {
+                if store.bluetoothConnecting {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.mini)
+                        Text("Connecting…")
+                    }
+                } else {
+                    Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
+                }
+            }
+            .prominentWhenEnabled(!store.busy)
+            .help(store.handoffSuppressed ? "Reconnect Mic Pro from your phone to this Mac" : "Connect Mic Pro over Bluetooth")
+        }
+        .padding(.vertical, 4)
+    }
+
     // MARK: - Post-Install Instant Sound Check Banner
 
     private var postInstallSoundCheckBanner: some View {
@@ -274,9 +334,8 @@ struct SwiftUIAudio48kView: View {
             } label: {
                 Label("Record 5s Test", systemImage: "record.circle")
             }
-            .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .disabled(!canStream48k)
+            .prominentWhenEnabled(canStream48k)
 
             Button {
                 store.showPostInstallSoundCheck = false
@@ -295,6 +354,7 @@ struct SwiftUIAudio48kView: View {
             }
             .buttonStyle(.plain)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss sound check banner")
         }
         .padding(.vertical, 4)
     }
@@ -361,55 +421,16 @@ struct SwiftUIAudio48kView: View {
                 }
             }
 
-            // Clean Voice Level Meter (Calm when standing by; live only when actually capturing/listening)
-            VStack(alignment: .leading, spacing: 5) {
-                Canvas { context, size in
-                    let bars = store.lc3LevelHistory
-                    let count = max(1, bars.count)
-                    let spacing: CGFloat = 3
-                    let barWidth = max(2, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-                    let isLive = store.isAudioMeterVisuallyLive
-                    for (index, level) in bars.enumerated() {
-                        let clamped = isLive ? max(0.08, min(1.0, level)) : 0.06
-                        let barHeight = size.height * clamped
-                        let x = CGFloat(index) * (barWidth + spacing)
-                        let y = (size.height - barHeight) / 2
-                        let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-                        let color: Color = !isLive
-                            ? Color.secondary.opacity(0.22)
-                            : store.isRecording48kClip ? .red
-                            : clamped > 0.85 ? .red
-                            : clamped > 0.60 ? .orange
-                            : store.lc3MonitorEnabled ? .accentColor
-                            : .green
-                        context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
-                    }
-                }
-                .frame(height: 30)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(store.isAudioMeterVisuallyLive ? "48 kilohertz voice level meter, live" : "48 kilohertz voice level meter, ready")
-
-                HStack {
-                    Text(meterCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if store.isRecording48kClip {
-                        Text(recordingElapsedLabel)
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(.red)
-                            .contentTransition(.numericText())
-                    } else if store.isAudioMeterVisuallyLive && store.lc3Packets > 0 {
-                        Text(String(format: "%.1f dB", store.lc3RMSDB))
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .contentTransition(.numericText())
-                    }
-                }
-            }
+            // Clean Voice Level Meter (Isolated leaf view — 18 Hz redraws never invalidate the Form)
+            LC3LiveMeterSectionView(
+                liveMeter: store.liveMeter,
+                isVisuallyLive: store.isAudioMeterVisuallyLive,
+                isOffline: !canStream48k,
+                isRecording: store.isRecording48kClip,
+                lc3MonitorEnabled: store.lc3MonitorEnabled,
+                lc3TargetDuration: store.lc3TargetDuration,
+                caption: meterCaption
+            )
 
             // Unified Always-Available Sound Check Action Bar
             HStack(spacing: 10) {
@@ -424,9 +445,9 @@ struct SwiftUIAudio48kView: View {
                     )
                 }
                 .toggleStyle(.button)
-                .tint(.accentColor)
+                .tint(store.lc3MonitorEnabled ? Color.accentColor : nil)
                 .disabled(!canStream48k || store.lc3Opening)
-                .help("Play your live 48 kHz Mic Pro voice into your selected headphones right now")
+                .help(canStream48k ? "Play your live 48 kHz Mic Pro voice into your selected headphones right now" : "Connect Mic Pro over Bluetooth to audition live audio")
 
                 // 2. Record Test Clip (ALWAYS works — records directly from live Virtual Mic stream or standalone!)
                 if store.isRecording48kClip {
@@ -505,6 +526,7 @@ struct SwiftUIAudio48kView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Dismiss message")
+                    .accessibilityLabel("Dismiss audio error")
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -514,52 +536,13 @@ struct SwiftUIAudio48kView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Recent Clip Row
-
-    private func recentTakeRow(_ take: LocalTakeEntry) -> some View {
-        let isSelected = activePlayerURL == take.url
-        let isPlaying = store.isAudioPlaying && store.playingTakeURL == take.url
-        return HStack(spacing: 10) {
-            Button {
-                selectedClipURL = take.url
-                store.wavPlayer.toggle(url: take.url)
-            } label: {
-                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle")
-                    .font(.body)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-            }
-            .buttonStyle(.plain)
-
-            Text(take.name)
-                .font(.caption.monospaced())
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            Spacer()
-
-            Text(MicStyle.bytes(take.sizeBytes))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            Button {
-                store.revealInFinder(take.url)
-            } label: {
-                Image(systemName: "folder")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Show in Finder")
-        }
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .onTapGesture { selectedClipURL = take.url }
-    }
-
     // MARK: - Clear Human-Readable Status Helpers
 
     private var heroSymbol: String {
         if !store.driverState.isUsable { return "mic.badge.plus" }
+        if !store.bluetoothConnected {
+            return store.usbVolumeName != nil ? "externaldrive.fill" : "antenna.radiowaves.left.and.right.slash"
+        }
         if store.isRecording48kClip { return "record.circle.fill" }
         if store.lc3MonitorEnabled { return "headphones" }
         if store.virtualMicClientRunning { return "waveform.badge.checkmark" }
@@ -568,6 +551,9 @@ struct SwiftUIAudio48kView: View {
 
     private var heroTint: Color {
         if !store.driverState.isUsable { return .accentColor }
+        if !store.bluetoothConnected {
+            return store.usbVolumeName != nil ? .teal : .secondary
+        }
         if store.isRecording48kClip { return .red }
         if store.lc3MonitorEnabled { return .accentColor }
         if store.virtualMicClientRunning { return .green }
@@ -580,6 +566,10 @@ struct SwiftUIAudio48kView: View {
         case .installedNeedsReload: return "Needs Reload"
         case .updateAvailable: return "Update Available"
         case .ready:
+            if !store.bluetoothConnected {
+                if store.usbVolumeName != nil { return "USB-C Mode" }
+                return store.handoffSuppressed ? "On Phone" : "Offline"
+            }
             if store.isRecording48kClip { return "Recording 48 kHz" }
             if store.lc3MonitorEnabled { return "Listening Live" }
             if store.virtualMicClientRunning { return "Live · \(store.virtualMicClientsSummary)" }
@@ -593,6 +583,15 @@ struct SwiftUIAudio48kView: View {
     private var heroSubtitle: String {
         if !store.driverState.isUsable {
             return "Install once so Fast Talk, Zoom & OBS receive studio 48 kHz voice with zero AirPods Max distortion."
+        }
+        if !store.bluetoothConnected {
+            if store.usbVolumeName != nil {
+                return "Driver installed. Unplug USB-C to connect over Bluetooth and stream 48 kHz voice."
+            }
+            if store.handoffSuppressed {
+                return "Driver installed. Switch Mic Pro back to this Mac above to stream 48 kHz voice."
+            }
+            return "Driver installed and ready. Connect your Mic Pro above to stream 48 kHz voice."
         }
         if store.isRecording48kClip {
             return "Capturing full-bandwidth 48 kHz WAV directly from your Mic Pro."
@@ -614,14 +613,116 @@ struct SwiftUIAudio48kView: View {
         if store.isRecording48kClip { return "Speak naturally — playback starts automatically when finished" }
         if store.lc3MonitorEnabled { return "Live headphone monitor active — click Listening in Headphones to mute preview" }
         if store.virtualMicClientRunning { return "Live 48 kHz voice flowing to \(store.virtualMicClientsSummary)" }
-        return "Click Hear Myself to audition live, or Record \(store.lc3RecordDurationSeconds > 0 ? "\(store.lc3RecordDurationSeconds)s" : "") Test to hear a playback clip."
+        if !store.bluetoothConnected {
+            if store.usbVolumeName != nil {
+                return "Unplug USB-C to connect over Bluetooth and audition 48 kHz audio."
+            }
+            if store.handoffSuppressed {
+                return "Mic Pro is switched to your phone. Click Return to Mac above to audition 48 kHz audio."
+            }
+            return "Connect Mic Pro over Bluetooth to audition live or record a 48 kHz test clip."
+        }
+        if !store.liblc3Available {
+            return "48 kHz LC3 codec library is missing — reinstall Mic Pro Powerpack or install liblc3."
+        }
+        if !store.sppPort12Available {
+            return "Waiting for Mic Pro’s 48 kHz Bluetooth audio channel to become ready…"
+        }
+        let durationPrefix = store.lc3RecordDurationSeconds > 0 ? "\(store.lc3RecordDurationSeconds)s " : ""
+        return "Click Hear Myself to audition live, or Record \(durationPrefix)Test to hear a playback clip."
     }
+}
+
+// MARK: - Isolated 18 Hz Meter & Diagnostics Leaf Views
+
+private struct LC3LiveMeterSectionView: View {
+    let liveMeter: LC3LiveMeterModel
+    let isVisuallyLive: Bool
+    let isOffline: Bool
+    let isRecording: Bool
+    let lc3MonitorEnabled: Bool
+    let lc3TargetDuration: TimeInterval?
+    let caption: String
 
     private var recordingElapsedLabel: String {
-        if let dur = store.lc3TargetDuration, store.isRecording48kClip {
-            return "\(MicStyle.time(store.lc3Elapsed)) / \(MicStyle.time(dur))"
+        if let dur = lc3TargetDuration, isRecording {
+            return "\(MicStyle.time(liveMeter.elapsed)) / \(MicStyle.time(dur))"
         }
-        return MicStyle.time(store.lc3Elapsed)
+        return MicStyle.time(liveMeter.elapsed)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Canvas { context, size in
+                let bars = liveMeter.levelHistory
+                let count = max(1, bars.count)
+                let spacing: CGFloat = 3
+                let barWidth = max(2, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+                for (index, level) in bars.enumerated() {
+                    let clamped = isVisuallyLive ? max(0.08, min(1.0, level)) : 0.06
+                    let barHeight = size.height * clamped
+                    let x = CGFloat(index) * (barWidth + spacing)
+                    let y = (size.height - barHeight) / 2
+                    let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
+                    let color: Color = !isVisuallyLive
+                        ? Color.secondary.opacity(0.22)
+                        : isRecording ? .red
+                        : clamped > 0.85 ? .red
+                        : clamped > 0.60 ? .orange
+                        : lc3MonitorEnabled ? .accentColor
+                        : .green
+                    context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2), with: .color(color))
+                }
+            }
+            .frame(height: 30)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                isVisuallyLive
+                    ? "48 kilohertz voice level meter, live"
+                    : (isOffline ? "48 kilohertz voice level meter, offline" : "48 kilohertz voice level meter, ready")
+            )
+            .accessibilityValue(
+                isVisuallyLive && liveMeter.packets > 0
+                    ? String(format: "%.0f decibels", liveMeter.rmsDB)
+                    : (isOffline ? "Offline" : "Idle")
+            )
+
+            HStack {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if isRecording {
+                    Text(recordingElapsedLabel)
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.red)
+                        .contentTransition(.numericText())
+                } else if isVisuallyLive && liveMeter.packets > 0 {
+                    Text(String(format: "%.1f dB", liveMeter.rmsDB))
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                }
+            }
+        }
+    }
+}
+
+private struct LC3StreamMetricsRow: View {
+    let liveMeter: LC3LiveMeterModel
+    let driverVersion: String
+
+    var body: some View {
+        HStack(spacing: 20) {
+            metricCell("Driver", driverVersion)
+            metricCell("Sample Rate", "48 kHz LC3")
+            metricCell("Frames", "\(liveMeter.frames)")
+            metricCell("Errors", "\(liveMeter.crcErrors + liveMeter.decodeErrors)")
+            Spacer()
+        }
     }
 
     private func metricCell(_ title: String, _ value: String) -> some View {
@@ -632,6 +733,65 @@ struct SwiftUIAudio48kView: View {
             Text(value)
                 .font(.caption.monospacedDigit().weight(.medium))
                 .foregroundStyle(.primary)
+        }
+    }
+}
+
+private struct RecentTakeRowView: View {
+    let take: LocalTakeEntry
+    let isSelected: Bool
+    let isPlaying: Bool
+    let onSelect: () -> Void
+    let onTogglePlay: () -> Void
+    let onReveal: () -> Void
+    let onCopyPath: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onTogglePlay) {
+                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle")
+                    .font(.body)
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(isPlaying ? "Pause clip" : "Play clip")
+            .accessibilityLabel(isPlaying ? "Pause \(take.name)" : "Play \(take.name)")
+
+            Text(take.name)
+                .font(.caption.monospaced())
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Spacer()
+
+            Text(MicStyle.bytes(take.sizeBytes))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Button(action: onReveal) {
+                Image(systemName: "folder")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Show in Finder")
+            .accessibilityLabel("Show \(take.name) in Finder")
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 6)
+        .background(
+            isHovering ? Color.primary.opacity(0.05) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6)
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
+        .onTapGesture(perform: onSelect)
+        .contextMenu {
+            Button(isPlaying ? "Pause" : "Play", action: onTogglePlay)
+            Button("Show in Finder", action: onReveal)
+            Divider()
+            Button("Copy File Path", action: onCopyPath)
         }
     }
 }

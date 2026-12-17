@@ -1,7 +1,7 @@
 import Charts
 import SwiftUI
 
-private struct BatteryHourBucket: Identifiable {
+private struct BatteryHourBucket: Identifiable, Equatable {
     let hour: Date
     let level: Int
     let charging: Bool
@@ -10,7 +10,6 @@ private struct BatteryHourBucket: Identifiable {
 
 struct SwiftUIBatteryView: View {
     @Bindable var store: MicProStore
-    @Environment(\.openSettings) private var openSettings
 
     private var hourlyBuckets: [BatteryHourBucket] {
         let cal = Calendar.current
@@ -140,79 +139,45 @@ struct SwiftUIBatteryView: View {
                 }
             }
 
-            Section("Last 24 Hours") {
-                if hourlyBuckets.count >= 2 {
-                    let chartEnd = Date().addingTimeInterval(3600)
-                    let chartStart = Date().addingTimeInterval(-23 * 3600)
-                    Chart(hourlyBuckets) { bucket in
-                        if bucket.charging {
-                            RectangleMark(
-                                xStart: .value("Hour", bucket.hour),
-                                xEnd: .value("Hour End", bucket.hour.addingTimeInterval(3600)),
-                                yStart: .value("Min", 0),
-                                yEnd: .value("Max", 100)
-                            )
-                            .foregroundStyle(Color.green.opacity(0.10))
-                        }
-
-                        BarMark(
-                            x: .value("Time", bucket.hour, unit: .hour),
-                            y: .value("Battery", bucket.level),
-                            width: .fixed(14)
-                        )
-                        .foregroundStyle(batteryTint(level: bucket.level, charging: bucket.charging))
-                        .cornerRadius(3)
-                    }
-                    .chartXScale(domain: chartStart...chartEnd)
-                    .chartYScale(domain: 0...100)
-                    .chartYAxis {
-                        AxisMarks(values: [0, 50, 100]) { value in
-                            AxisGridLine()
-                            AxisValueLabel {
-                                if let intVal = value.as(Int.self) {
-                                    Text("\(intVal)%")
-                                        .font(.caption2.monospacedDigit())
-                                }
-                            }
-                        }
-                    }
-                    .chartXAxis {
-                        AxisMarks(values: .stride(by: .hour, count: 4)) { value in
-                            AxisGridLine()
-                            AxisValueLabel(format: .dateTime.hour())
-                        }
-                    }
-                    .frame(height: 154)
-                    .padding(.vertical, 6)
-                    .accessibilityLabel("Battery level over the last 24 hours, \(hourlyBuckets.count) hourly data points")
-                } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .foregroundStyle(.secondary)
-                        Text("Hourly usage chart builds automatically after 2+ hours of Bluetooth sessions.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
+            BatteryHourlyChartSection(buckets: hourlyBuckets)
 
             Section("Device") {
                 LabeledContent("Serial") {
                     Text(store.serialSuffix.isEmpty ? "Not configured" : store.serialSuffix)
                         .font(.body.monospaced())
                         .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .contextMenu {
+                    if !store.serialSuffix.isEmpty {
+                        Button("Copy Serial") {
+                            copyToPasteboard(store.serialSuffix, label: "serial number")
+                        }
+                    }
                 }
                 LabeledContent("Firmware") {
                     Text(store.firmwareVersion ?? "—")
                         .font(.body.monospaced())
                         .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .contextMenu {
+                    if let fw = store.firmwareVersion {
+                        Button("Copy Firmware Version") {
+                            copyToPasteboard(fw, label: "firmware version")
+                        }
+                    }
                 }
                 LabeledContent("App Version") {
                     Text("\(AppVersion.version) (\(AppVersion.revision))")
                         .font(.body.monospaced())
                         .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                .contextMenu {
+                    Button("Copy App Version") {
+                        copyToPasteboard("\(AppVersion.version) (\(AppVersion.revision))", label: "app version")
+                    }
                 }
             }
 
@@ -223,9 +188,7 @@ struct SwiftUIBatteryView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("App Settings…") {
-                        NSApp.setActivationPolicy(.regular)
-                        NSApp.activate()
-                        openSettings()
+                        store.requestOpenSettings()
                     }
                     .controlSize(.small)
                 }
@@ -247,6 +210,130 @@ struct SwiftUIBatteryView: View {
     }
 
     private func batteryTint(level: Int, charging: Bool) -> Color {
+        if charging { return .green }
+        if level <= 15 { return .red }
+        if level <= 25 { return .orange }
+        return .green
+    }
+
+    private func copyToPasteboard(_ value: String, label: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        store.setToolbarStatus("Copied \(label)")
+    }
+}
+
+/// Isolated interactive chart section so pointer hover scrubbing never recomputes
+/// `hourlyBuckets` or `PowerInsights.segments` on the parent Form.
+private struct BatteryHourlyChartSection: View {
+    let buckets: [BatteryHourBucket]
+    @State private var rawSelectedHour: Date?
+
+    private var hoveredBucket: BatteryHourBucket? {
+        guard let raw = rawSelectedHour else { return nil }
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day, .hour], from: raw)
+        guard let snapped = cal.date(from: comps) else { return nil }
+        return buckets.first(where: { $0.hour == snapped })
+    }
+
+    private var chartDomain: ClosedRange<Date> {
+        let cal = Calendar.current
+        let now = Date()
+        let currentHourStart = cal.dateInterval(of: .hour, for: now)?.start ?? now
+        let chartEnd = currentHourStart.addingTimeInterval(3600)
+        let chartStart = currentHourStart.addingTimeInterval(-23 * 3600)
+        return chartStart...chartEnd
+    }
+
+    var body: some View {
+        let hovered = hoveredBucket
+        Section {
+            if buckets.count >= 2 {
+                Chart(buckets) { bucket in
+                    if bucket.charging {
+                        RectangleMark(
+                            xStart: .value("Hour", bucket.hour),
+                            xEnd: .value("Hour End", bucket.hour.addingTimeInterval(3600)),
+                            yStart: .value("Min", 0),
+                            yEnd: .value("Max", 100)
+                        )
+                        .foregroundStyle(Color.green.opacity(0.10))
+                    }
+
+                    BarMark(
+                        x: .value("Time", bucket.hour, unit: .hour),
+                        y: .value("Battery", bucket.level),
+                        width: .fixed(14)
+                    )
+                    .foregroundStyle(Self.barTint(level: bucket.level, charging: bucket.charging))
+                    .opacity(hovered == nil || hovered?.id == bucket.id ? 1.0 : 0.42)
+                    .cornerRadius(3)
+
+                    if let hovered, hovered.id == bucket.id {
+                        RuleMark(x: .value("Selected", hovered.hour, unit: .hour))
+                            .foregroundStyle(Color.secondary.opacity(0.45))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .zIndex(-1)
+                    }
+                }
+                .chartXSelection(value: $rawSelectedHour)
+                .chartXScale(domain: chartDomain)
+                .chartYScale(domain: 0...100)
+                .chartYAxis {
+                    AxisMarks(values: [0, 50, 100]) { value in
+                        AxisGridLine()
+                        AxisValueLabel(anchor: .leading) {
+                            if let intVal = value.as(Int.self) {
+                                Text("\(intVal)%")
+                                    .font(.caption2.monospacedDigit())
+                            }
+                        }
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .hour, count: 4)) { value in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.hour(), anchor: .top)
+                    }
+                }
+                .frame(height: 154)
+                .padding(.vertical, 6)
+                .accessibilityLabel("Battery level over the last 24 hours, \(buckets.count) hourly data points")
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(.secondary)
+                    Text("Hourly usage chart builds automatically after 2+ hours of Bluetooth sessions.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            HStack {
+                Text("Last 24 Hours")
+                Spacer()
+                if let hovered {
+                    HStack(spacing: 5) {
+                        Text(hovered.hour.formatted(date: .omitted, time: .shortened))
+                        Text("·")
+                        Text("\(hovered.level)%")
+                            .fontWeight(.semibold)
+                        if hovered.charging {
+                            Label("Charging", systemImage: "bolt.fill")
+                                .foregroundStyle(.green)
+                        }
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private static func barTint(level: Int, charging: Bool) -> Color {
         if charging { return .green }
         if level <= 15 { return .red }
         if level <= 25 { return .orange }

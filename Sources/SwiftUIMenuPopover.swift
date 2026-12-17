@@ -146,10 +146,12 @@ struct MicProMenuBarView: View {
                     Circle()
                         .fill(statusDotColor)
                         .frame(width: 6, height: 6)
-                    Text(cleanStatusLine)
-                        .font(.caption)
-                        .foregroundStyle(statusTextColor)
-                        .lineLimit(1)
+                        .accessibilityHidden(true)
+                    PopoverHeaderStatusLineView(
+                        store: store,
+                        liveMeter: store.liveMeter,
+                        textColor: statusTextColor
+                    )
                 }
             }
         }
@@ -175,32 +177,6 @@ struct MicProMenuBarView: View {
         return .secondary
     }
 
-    private var cleanStatusLine: String {
-        if store.bluetoothConnected {
-            if store.txCommon?.mute == true { return "Muted" }
-            if store.internalRecording { return "Recording on device" }
-            if store.lc3Active {
-                return store.lc3Packets > 0
-                    ? String(format: "HD Monitor · %.0f dB", store.lc3RMSDB)
-                    : "Starting HD Monitor…"
-            }
-            if store.isMicActiveInOtherApp {
-                return "Active in \(store.activeMicClientSummary)"
-            }
-            if store.einkAutoSyncing {
-                return "Syncing E-Ink display…"
-            }
-            if store.powerConnected {
-                return "Connected · Charging"
-            }
-            return "Connected"
-        }
-        if let usb = store.usbVolumeName {
-            return "USB Drive (\(usb))"
-        }
-        return store.handoffSuppressed ? "Switched to Phone" : "Disconnected"
-    }
-
     @ViewBuilder
     private var topRightStatusPill: some View {
         if let batt = store.batteryPercent, store.bluetoothConnected {
@@ -212,10 +188,13 @@ struct MicProMenuBarView: View {
                 }
                 Text("\(batt)%")
                     .font(.caption.weight(.semibold).monospacedDigit())
+                    .contentTransition(.numericText())
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(.quaternary, in: Capsule())
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(batt) percent battery\(store.powerConnected ? ", charging" : "")")
         } else if store.usbVolumeName != nil {
             Text("USB-C")
                 .font(.caption2.weight(.semibold))
@@ -339,9 +318,8 @@ struct MicProMenuBarView: View {
                             Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
                         }
                     }
-                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .disabled(store.busy)
+                    .prominentWhenEnabled(!store.busy)
                 }
 
                 if store.showMenuBarConnectGuide {
@@ -427,6 +405,7 @@ struct MicProMenuBarView: View {
                 Spacer()
                 Text("\(common.gainDB >= 0 ? "+" : "")\(common.gainDB) dB")
                     .font(.caption.monospacedDigit().weight(.medium))
+                    .contentTransition(.numericText())
                     .frame(minWidth: 44, alignment: .trailing)
                 Stepper(
                     "Gain",
@@ -527,10 +506,10 @@ struct MicProMenuBarView: View {
                                 .background(Color.accentColor.opacity(0.14), in: Capsule())
                         }
                     }
-                    Text(popoverHiFiSubtitle)
-                        .font(.caption2)
-                        .foregroundStyle(store.lc3Active ? (store.virtualMicClientRunning ? Color.green : Color.accentColor) : Color.secondary)
-                        .lineLimit(1)
+                    PopoverHiFiSubtitleView(
+                        store: store,
+                        liveMeter: store.liveMeter
+                    )
                 }
 
                 Spacer()
@@ -539,9 +518,8 @@ struct MicProMenuBarView: View {
                     Button(store.virtualMicInstalling ? "Installing…" : "Install") {
                         store.installVirtualMicDriver()
                     }
-                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
-                    .disabled(store.virtualMicInstalling)
+                    .prominentWhenEnabled(!store.virtualMicInstalling)
                 } else if store.lc3Active {
                     Button("Pause") {
                         store.disableVirtualMic()
@@ -560,27 +538,6 @@ struct MicProMenuBarView: View {
             .padding(8)
             .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         }
-    }
-
-    private var popoverHiFiSubtitle: String {
-        if !store.driverState.isUsable {
-            return "One-click driver for glitch-free 48 kHz"
-        }
-        if store.lc3Active && store.virtualMicActive {
-            if store.virtualMicClientRunning {
-                return "Live in \(store.virtualMicClientsSummary)"
-            }
-            if store.virtualMicWarmSecondsRemaining > 0 {
-                return "Warm · \(store.virtualMicWarmSecondsRemaining)s standby"
-            }
-            return store.lc3Packets > 0 ? String(format: "Warm 48 kHz · %.0f dB", store.lc3RMSDB) : "Connecting 48 kHz…"
-        }
-        if store.lc3Active {
-            return store.lc3Packets > 0 ? String(format: "Live Monitor · %.0f dB", store.lc3RMSDB) : "Connecting…"
-        }
-        return store.selectedInputUID == CoreAudioVirtualMic.deviceUID
-            ? "Mac Default Input · Smart Ready"
-            : "Ready on demand"
     }
 
     // MARK: - Whole-Row Native Disclosure Sections
@@ -693,8 +650,9 @@ struct MicProMenuBarView: View {
                         ForEach(AudioProfilePreset.all) { preset in
                             let isActive = store.activeProfileID == preset.id
                             let isPending = store.pendingProfileID == preset.id
+                            let isDisabled = !canInteractTX || store.pendingProfileID != nil
                             Group {
-                                if isActive {
+                                if isActive && !isDisabled {
                                     Button {
                                         store.applyAudioPreset(preset)
                                     } label: {
@@ -705,13 +663,13 @@ struct MicProMenuBarView: View {
                                     Button {
                                         store.applyAudioPreset(preset)
                                     } label: {
-                                        profilePillLabel(preset: preset, isActive: false, isPending: isPending)
+                                        profilePillLabel(preset: preset, isActive: isActive, isPending: isPending)
                                     }
                                     .buttonStyle(.bordered)
                                 }
                             }
                             .controlSize(.small)
-                            .disabled(!canInteractTX || store.pendingProfileID != nil)
+                            .disabled(isDisabled)
                             .help(preset.subtitle)
                         }
                     }
@@ -770,9 +728,11 @@ struct MicProMenuBarView: View {
                     Label("Open Mic Pro Powerpack", systemImage: "macwindow")
                         .font(.caption.weight(.semibold))
                     Spacer()
-                    Text("⌃⌥M")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                    if let shortcutHint = configuredShortcutHint {
+                        Text(shortcutHint)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(.horizontal, 4)
             }
@@ -853,6 +813,12 @@ struct MicProMenuBarView: View {
         }
     }
 
+    private var configuredShortcutHint: String? {
+        let idx = store.panelShortcutSelection
+        guard PanelShortcut.labels.indices.contains(idx), idx != 3 else { return nil }
+        return PanelShortcut.labels[idx]
+    }
+
     private func openStudio(_ section: StudioSection?) {
         store.requestOpenStudio(section: section)
         dismiss()
@@ -861,6 +827,84 @@ struct MicProMenuBarView: View {
     private func openSettingsWindow() {
         store.requestOpenSettings()
         dismiss()
+    }
+}
+
+// MARK: - Isolated 18 Hz Leaf Views (Prevent Full-Popover Re-renders During Live 48 kHz Audio)
+
+private struct PopoverHeaderStatusLineView: View {
+    let store: MicProStore
+    let liveMeter: LC3LiveMeterModel
+    let textColor: Color
+
+    private var statusText: String {
+        if store.bluetoothConnected {
+            if store.txCommon?.mute == true { return "Muted" }
+            if store.internalRecording { return "Recording on device" }
+            if store.lc3Active {
+                return liveMeter.packets > 0
+                    ? String(format: "HD Monitor · %.0f dB", liveMeter.rmsDB)
+                    : "Starting HD Monitor…"
+            }
+            if store.isMicActiveInOtherApp {
+                return "Active in \(store.activeMicClientSummary)"
+            }
+            if store.einkAutoSyncing {
+                return "Syncing E-Ink display…"
+            }
+            if store.powerConnected {
+                return "Connected · Charging"
+            }
+            return "Connected"
+        }
+        if let usb = store.usbVolumeName {
+            return "USB Drive (\(usb))"
+        }
+        return store.handoffSuppressed ? "Switched to Phone" : "Disconnected"
+    }
+
+    var body: some View {
+        Text(statusText)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(textColor)
+            .lineLimit(1)
+    }
+}
+
+private struct PopoverHiFiSubtitleView: View {
+    let store: MicProStore
+    let liveMeter: LC3LiveMeterModel
+
+    private var subtitleText: String {
+        if !store.driverState.isUsable {
+            return "One-click driver for glitch-free 48 kHz"
+        }
+        if store.lc3Active && store.virtualMicActive {
+            if store.virtualMicClientRunning {
+                return "Live in \(store.virtualMicClientsSummary)"
+            }
+            if store.virtualMicWarmSecondsRemaining > 0 {
+                return "Warm · \(store.virtualMicWarmSecondsRemaining)s standby"
+            }
+            return liveMeter.packets > 0
+                ? String(format: "Warm 48 kHz · %.0f dB", liveMeter.rmsDB)
+                : "Connecting 48 kHz…"
+        }
+        if store.lc3Active {
+            return liveMeter.packets > 0
+                ? String(format: "Live Monitor · %.0f dB", liveMeter.rmsDB)
+                : "Connecting…"
+        }
+        return store.selectedInputUID == CoreAudioVirtualMic.deviceUID
+            ? "Mac Default Input · Smart Ready"
+            : "Ready on demand"
+    }
+
+    var body: some View {
+        Text(subtitleText)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(store.lc3Active ? (store.virtualMicClientRunning ? Color.green : Color.accentColor) : Color.secondary)
+            .lineLimit(1)
     }
 }
 
@@ -962,9 +1006,8 @@ struct UnlockHardwareCoachView: View {
                 Button("Unlock") {
                     store.startPort10Authorize()
                 }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(store.busy || !store.primaryControlAvailable)
+                .prominentWhenEnabled(!store.busy && store.primaryControlAvailable)
             }
             .padding(compact ? 9 : 13)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))

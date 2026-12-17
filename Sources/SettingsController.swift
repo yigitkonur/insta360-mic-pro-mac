@@ -1,8 +1,9 @@
 import Foundation
-import IOBluetooth
+@preconcurrency import IOBluetooth
 
 /// Guarded Port 10 direct session for physical authorization (0x100E), full 18-setting read, and guarded whole-group SET.
-final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
+/// All protocol state and timers run strictly on the main thread; RFCOMM delegate callbacks hop to main.
+final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchecked Sendable {
     enum Mode { case idle, authorize, settingsGet, settingsSet }
 
     weak var probe: Probe?
@@ -55,13 +56,11 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 
     func startAuthorize(id: String?, timeout: TimeInterval = 90) {
-        waitTimeout = max(10, min(180, timeout))
-        start(id: id, mode: .authorize)
+        start(id: id, mode: .authorize, timeout: max(10, min(180, timeout)))
     }
 
     func startSettingsGet(id: String?) {
-        waitTimeout = 15
-        start(id: id, mode: .settingsGet)
+        start(id: id, mode: .settingsGet, timeout: 15)
     }
 
     func startSettingsSet(id: String?, group: TXSettingsCodec.Group, field: String, value: String) {
@@ -74,16 +73,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         changes: [(String, String)],
         completion: (([String: Any]) -> Void)? = nil
     ) {
-        self.setGroup = group
-        self.setChanges = changes
-        self.setField = changes.first?.0
-        self.setValue = changes.first?.1
-        self.requestedTargets = []
-        self.verifyRetryCount = 0
-        self.verifyScheduleToken &+= 1
-        self.asyncCompletion = completion
-        self.waitTimeout = 15
-        start(id: id, mode: .settingsSet)
+        start(id: id, mode: .settingsSet, timeout: 15, batch: (group, changes), completion: completion)
     }
 
     func cancel() {
@@ -123,31 +113,51 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         onStateChange?(newStage, message)
     }
 
-    private func start(id: String?, mode: Mode) {
-        guard let probe = probe else { return }
+    private func start(
+        id: String?,
+        mode: Mode,
+        timeout: TimeInterval,
+        batch: (group: TXSettingsCodec.Group, changes: [(String, String)])? = nil,
+        completion: (([String: Any]) -> Void)? = nil
+    ) {
+        guard let probe = probe else {
+            let reply: [String: Any] = ["ok": false, "error": "not_connected"]
+            completion?(reply)
+            onCompleted?(mode, reply)
+            return
+        }
         guard !active, !probe.deviceTransactionBusy else {
             let reply: [String: Any] = ["ok": false, "error": "busy"]
-            let cb = asyncCompletion; asyncCompletion = nil
             if let id = id { probe.agentReply(id, reply) }
-            cb?(reply)
+            completion?(reply)
             onCompleted?(mode, reply)
             return
         }
         guard !probe.handoffSuppressed else {
             let reply: [String: Any] = ["ok": false, "error": "handed_off; return-to-mac required"]
-            let cb = asyncCompletion; asyncCompletion = nil
             if let id = id { probe.agentReply(id, reply) }
-            cb?(reply)
+            completion?(reply)
             onCompleted?(mode, reply)
             return
         }
         guard let device = SystemBattery.device(), device.isConnected(), probe.primaryControlAvailable else {
             let reply: [String: Any] = ["ok": false, "error": "port10_control_unavailable"]
-            let cb = asyncCompletion; asyncCompletion = nil
             if let id = id { probe.agentReply(id, reply) }
-            cb?(reply)
+            completion?(reply)
             onCompleted?(mode, reply)
             return
+        }
+        // Only mutate session fields AFTER all busy/connection guards succeed so an active transaction is never clobbered.
+        self.waitTimeout = timeout
+        self.asyncCompletion = completion
+        if let batch {
+            self.setGroup = batch.group
+            self.setChanges = batch.changes
+            self.setField = batch.changes.first?.0
+            self.setValue = batch.changes.first?.1
+            self.requestedTargets = []
+            self.verifyRetryCount = 0
+            self.verifyScheduleToken &+= 1
         }
         self.requestID = id
         self.mode = mode
@@ -220,7 +230,17 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.active else {
+            guard let self = self else {
+                _ = rfcommChannel?.close()
+                return
+            }
+            guard self.active else {
+                if rfcommChannel !== self.channel {
+                    _ = rfcommChannel?.close()
+                }
+                return
+            }
+            if let current = self.channel, rfcommChannel !== current {
                 _ = rfcommChannel?.close()
                 return
             }
@@ -245,6 +265,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         let chunk = Data(bytes: dataPointer, count: dataLength)
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.active else { return }
+            if let current = self.channel, rfcommChannel !== current { return }
             for frame in self.stream.append(chunk) {
                 self.handleFrame(frame)
                 if !self.active { break }
@@ -255,6 +276,8 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            // Ignore delayed close callbacks from a previously replaced warm RFCOMM channel.
+            guard let current = self.channel, rfcommChannel === current else { return }
             self.warmIdleTimer?.invalidate()
             self.warmIdleTimer = nil
             self.channel = nil
@@ -483,7 +506,9 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
             }
             if let r = recAttrsData {
                 reply["recording_attrs_hex"] = r.map { String(format: "%02x", $0) }.joined(separator: " ")
-                reply["auto_delete_after_transfer"] = r[3] != 0
+                if r.count > 3 {
+                    reply["auto_delete_after_transfer"] = r[3] != 0
+                }
             }
             if let b = batteryInfo {
                 reply["battery"] = [

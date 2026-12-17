@@ -258,10 +258,21 @@ final class RecordingDownloadPlan {
         if spool.complete && sawFinal {
             state = .verifying
             if asynchronousValidation {
-                DispatchQueue.global(qos: .utility).async { [weak self] in
-                    guard let self = self else { return }
-                    let result = Result { try self.spool.validate() }
-                    DispatchQueue.main.async { self.finishValidation(result); self.onUpdate?() }
+                struct SpoolTransferBox: @unchecked Sendable {
+                    let spool: RecordingSpool
+                }
+                struct WeakPlanBox: @unchecked Sendable {
+                    weak var plan: RecordingDownloadPlan?
+                }
+                let spoolBox = SpoolTransferBox(spool: spool)
+                let planBox = WeakPlanBox(plan: self)
+                DispatchQueue.global(qos: .utility).async {
+                    let result = Result { try spoolBox.spool.validate() }
+                    Task { @MainActor in
+                        guard let plan = planBox.plan else { return }
+                        plan.finishValidation(result)
+                        plan.onUpdate?()
+                    }
                 }
             } else {
                 finishValidation(Result { try spool.validate() })

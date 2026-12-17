@@ -1,11 +1,12 @@
 import AppKit
 import CoreAudio
 import Foundation
+import os
 import Synchronization
 
 // MARK: - Virtual Mic Driver State & Power Modes
 
-enum HALDriverInstallState: Equatable {
+enum HALDriverInstallState: Equatable, Sendable {
     case notInstalled
     case updateAvailable(installed: String, bundled: String)
     case installedNeedsReload(version: String)
@@ -33,7 +34,7 @@ enum HALDriverInstallState: Equatable {
     }
 }
 
-enum VirtualMicPowerMode: String, CaseIterable, Identifiable {
+enum VirtualMicPowerMode: String, CaseIterable, Identifiable, Sendable {
     case smartReady = "smart_ready"
     case fastTalkInstant = "fast_talk_instant"
 
@@ -56,7 +57,7 @@ enum VirtualMicPowerMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum VirtualMicError: LocalizedError {
+enum VirtualMicError: LocalizedError, Sendable {
     case driverNotInstalled
     case bundledDriverMissing
     case feederDeviceNotFound
@@ -82,179 +83,6 @@ enum VirtualMicError: LocalizedError {
     }
 }
 
-// MARK: - Lock-Free SPSC Mono Float32 Ring Buffer (Real-Time Audio Thread Safe)
-
-/// Single-producer (LC3 decode queue), single-consumer (CoreAudio HAL IOProc) lock-free ring buffer.
-/// Includes a 30 ms jitter cushion, 100 ms max-latency cap, and smooth 5 ms fade-in/out to prevent clicks.
-final class LockFreeAudioRing: @unchecked Sendable {
-    private let capacity: Int = 16_384 // power of two (~341 ms @ 48 kHz)
-    private let mask: Int = 16_383
-    private let preRollSamples: Int = 1_440 // 30 ms jitter tolerance
-    private let maxBacklogSamples: Int = 4_800 // 100 ms max lag cap
-    private let fadeSamples: Int = 240 // 5 ms anti-click ramp
-
-    private let buffer: UnsafeMutablePointer<Float>
-    private let writeIndex = Atomic<Int>(0)
-    private let readIndex = Atomic<Int>(0)
-    private let primed = Atomic<Int>(0)
-    private var fadeInRemaining: Int = 0
-    private var lastSample: Float = 0
-
-    init() {
-        buffer = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
-        buffer.initialize(repeating: 0, count: capacity)
-    }
-
-    deinit {
-        buffer.deinitialize(count: capacity)
-        buffer.deallocate()
-    }
-
-    func reset() {
-        let w = writeIndex.load(ordering: .acquiring)
-        readIndex.store(w, ordering: .releasing)
-        primed.store(0, ordering: .releasing)
-    }
-
-    /// Producer thread (dedicated LC3 decode queue): push 48 kHz mono Int16 PCM samples.
-    func pushInt16(_ src: UnsafePointer<Int16>, count: Int) {
-        guard count > 0 else { return }
-        var r = readIndex.load(ordering: .acquiring)
-        var w = writeIndex.load(ordering: .relaxed)
-        let available = w &- r
-
-        // Prevent excessive latency build-up if Bluetooth delivered a burst after brief interference.
-        if available + count > maxBacklogSamples {
-            let targetKeep = preRollSamples
-            let newRead = (w + count) &- targetKeep
-            if newRead > r {
-                readIndex.store(newRead, ordering: .releasing)
-                r = newRead
-            }
-        }
-
-        let freeSpace = capacity - (w &- r)
-        let toWrite = min(count, max(0, freeSpace - 1))
-        for i in 0..<toWrite {
-            buffer[(w &+ i) & mask] = Float(src[i]) / 32768.0
-        }
-        w &+= toWrite
-        writeIndex.store(w, ordering: .releasing)
-
-        if primed.load(ordering: .relaxed) == 0 && (w &- r) >= preRollSamples {
-            primed.store(1, ordering: .releasing)
-        }
-    }
-
-    /// Consumer thread (CoreAudio real-time IOProc): pull frames into stereo interleaved Float32 buffer.
-    /// Zero locks, zero allocations, zero ObjC/Swift runtime calls.
-    func popStereoInterleaved(into dst: UnsafeMutablePointer<Float>, frames: Int) {
-        guard frames > 0 else { return }
-        let isPrimed = primed.load(ordering: .acquiring) != 0
-        var r = readIndex.load(ordering: .relaxed)
-        let w = writeIndex.load(ordering: .acquiring)
-        let available = w &- r
-
-        if !isPrimed || available <= 0 {
-            if lastSample != 0 {
-                let ramp = min(frames, fadeSamples)
-                for i in 0..<ramp {
-                    let g = Float(ramp - i) / Float(ramp)
-                    let s = lastSample * g
-                    dst[i * 2] = s
-                    dst[i * 2 + 1] = s
-                }
-                for i in ramp..<frames {
-                    dst[i * 2] = 0
-                    dst[i * 2 + 1] = 0
-                }
-                lastSample = 0
-            } else {
-                memset(dst, 0, frames * 2 * MemoryLayout<Float>.size)
-            }
-            if available <= 0 {
-                primed.store(0, ordering: .releasing)
-                fadeInRemaining = fadeSamples
-            }
-            return
-        }
-
-        let toRead = min(frames, available)
-        for i in 0..<toRead {
-            var s = buffer[(r &+ i) & mask]
-            if fadeInRemaining > 0 {
-                let gain = Float(fadeSamples - fadeInRemaining) / Float(fadeSamples)
-                s *= gain
-                fadeInRemaining -= 1
-            }
-            dst[i * 2] = s
-            dst[i * 2 + 1] = s
-            lastSample = s
-        }
-        r &+= toRead
-        readIndex.store(r, ordering: .releasing)
-
-        if toRead < frames {
-            // Underrun tail: smoothly decay last sample to zero so zero clicks occur.
-            let remaining = frames - toRead
-            let ramp = min(remaining, fadeSamples)
-            for i in 0..<ramp {
-                let g = Float(ramp - i) / Float(ramp)
-                let s = lastSample * g
-                let idx = (toRead + i) * 2
-                dst[idx] = s
-                dst[idx + 1] = s
-            }
-            for i in ramp..<remaining {
-                let idx = (toRead + i) * 2
-                dst[idx] = 0
-                dst[idx + 1] = 0
-            }
-            lastSample = 0
-            primed.store(0, ordering: .releasing)
-            fadeInRemaining = fadeSamples
-        }
-    }
-
-    /// Consumer thread (AVAudioSourceNode mono headphone monitor): pull mono Float32 samples.
-    func popMono(into dst: UnsafeMutablePointer<Float>, frames: Int) {
-        guard frames > 0 else { return }
-        let isPrimed = primed.load(ordering: .acquiring) != 0
-        var r = readIndex.load(ordering: .relaxed)
-        let w = writeIndex.load(ordering: .acquiring)
-        let available = w &- r
-
-        if !isPrimed || available <= 0 {
-            memset(dst, 0, frames * MemoryLayout<Float>.size)
-            if available <= 0 {
-                primed.store(0, ordering: .releasing)
-                fadeInRemaining = fadeSamples
-            }
-            return
-        }
-
-        let toRead = min(frames, available)
-        for i in 0..<toRead {
-            var s = buffer[(r &+ i) & mask]
-            if fadeInRemaining > 0 {
-                let gain = Float(fadeSamples - fadeInRemaining) / Float(fadeSamples)
-                s *= gain
-                fadeInRemaining -= 1
-            }
-            dst[i] = s
-            lastSample = s
-        }
-        r &+= toRead
-        readIndex.store(r, ordering: .releasing)
-
-        if toRead < frames {
-            memset(dst.advanced(by: toRead), 0, (frames - toRead) * MemoryLayout<Float>.size)
-            primed.store(0, ordering: .releasing)
-            fadeInRemaining = fadeSamples
-        }
-    }
-}
-
 // MARK: - CoreAudio HAL Virtual Microphone Manager & Feeder
 
 /// Manages our MIT-licensed CoreAudio HAL AudioServerPlugIn ("MicProHiFiAudio.driver"):
@@ -262,17 +90,26 @@ final class LockFreeAudioRing: @unchecked Sendable {
 ///  - Hidden output-only sink: "Insta360 Mic Pro 48 kHz Feeder"
 /// Feeds decoded 48 kHz LC3 audio straight into coreaudiod without ever touching AirPods Max,
 /// and observes kAudioDevicePropertyDeviceIsRunningSomewhere for Smart Ready auto-activation.
+@MainActor
 final class CoreAudioVirtualMic {
-    static let deviceName = "Insta360 Mic Pro - 48 kHz Hi-Fi"
-    static let deviceUID = "com.yigitkonur.mic-pro-powerpack.hifi-mic.v1"
-    static let feederUID = "com.yigitkonur.mic-pro-powerpack.hifi-feeder.v1"
-    static let driverBundleName = "MicProHiFiAudio.driver"
-    static let installedDriverPath = "/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
+    private struct HALCleanupState: @unchecked Sendable {
+        var feederDeviceID: AudioDeviceID = kAudioObjectUnknown
+        var feederIOProcID: AudioDeviceIOProcID?
+        var watchedMicDeviceID: AudioDeviceID = kAudioObjectUnknown
+        var micRunningListener: AudioObjectPropertyListenerBlock?
+        var devicesListListener: AudioObjectPropertyListenerBlock?
+    }
+
+    nonisolated static let deviceName = "Insta360 Mic Pro - 48 kHz Hi-Fi"
+    nonisolated static let deviceUID = "com.yigitkonur.mic-pro-powerpack.hifi-mic.v1"
+    nonisolated static let feederUID = "com.yigitkonur.mic-pro-powerpack.hifi-feeder.v1"
+    nonisolated static let driverBundleName = "MicProHiFiAudio.driver"
+    nonisolated static let installedDriverPath = "/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
 
     // Legacy compatibility aliases
-    static var aggregateUID: String { deviceUID }
-    static var aggregateName: String { deviceName }
-    static var isSupported: Bool { true }
+    nonisolated static var aggregateUID: String { deviceUID }
+    nonisolated static var aggregateName: String { deviceName }
+    nonisolated static var isSupported: Bool { true }
 
     private(set) var isActive = false
     private(set) var hearInHeadphones = false
@@ -282,16 +119,13 @@ final class CoreAudioVirtualMic {
     private(set) var clientDemandActive = false
     private(set) var installingDriver = false
 
-    private let ring = LockFreeAudioRing()
-    private var feederDeviceID: AudioDeviceID = kAudioObjectUnknown
-    private var feederIOProcID: AudioDeviceIOProcID?
-    private var watchedMicDeviceID: AudioDeviceID = kAudioObjectUnknown
-    private var micRunningListener: AudioObjectPropertyListenerBlock?
-    private var devicesListListener: AudioObjectPropertyListenerBlock?
-    private let listenerQueue = DispatchQueue(label: "com.yigitkonur.micpro.hal-listener", qos: .userInteractive)
+    private nonisolated let ring = LockFreeAudioRing()
+    private nonisolated let activeFlag = Atomic<Bool>(false)
+    private nonisolated let cleanupLock = OSAllocatedUnfairLock(initialState: HALCleanupState())
+    private nonisolated let listenerQueue = DispatchQueue(label: "com.yigitkonur.micpro.hal-listener", qos: .userInteractive)
 
-    var onStateChange: (() -> Void)?
-    var onClientDemandChanged: ((Bool, [String]) -> Void)?
+    var onStateChange: (@MainActor () -> Void)?
+    var onClientDemandChanged: (@MainActor (Bool, [String]) -> Void)?
 
     init() {
         refreshDriverStatus()
@@ -299,13 +133,30 @@ final class CoreAudioVirtualMic {
     }
 
     deinit {
-        stop()
-        removeListeners()
+        activeFlag.store(false, ordering: .releasing)
+        let queue = listenerQueue
+        let snapshot = cleanupLock.withLock { state -> HALCleanupState in
+            let copy = state
+            state = HALCleanupState()
+            return copy
+        }
+        if let proc = snapshot.feederIOProcID, snapshot.feederDeviceID != kAudioObjectUnknown {
+            _ = AudioDeviceStop(snapshot.feederDeviceID, proc)
+            _ = AudioDeviceDestroyIOProcID(snapshot.feederDeviceID, proc)
+        }
+        if let block = snapshot.micRunningListener, snapshot.watchedMicDeviceID != kAudioObjectUnknown {
+            var addr = AudioRouting.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+            _ = AudioObjectRemovePropertyListenerBlock(snapshot.watchedMicDeviceID, &addr, queue, block)
+        }
+        if let block = snapshot.devicesListListener {
+            var addr = AudioRouting.address(kAudioHardwarePropertyDevices)
+            _ = AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, queue, block)
+        }
     }
 
     // MARK: - Driver Bundle Detection & One-Click Installer
 
-    static var bundledDriverURL: URL? {
+    nonisolated static var bundledDriverURL: URL? {
         let embedded = Bundle.main.bundleURL
             .appendingPathComponent("Contents/Library/Audio/Plug-Ins/HAL/\(driverBundleName)")
         if FileManager.default.fileExists(atPath: embedded.path) {
@@ -319,7 +170,7 @@ final class CoreAudioVirtualMic {
         return nil
     }
 
-    static func bundleVersion(at url: URL) -> String? {
+    nonisolated static func bundleVersion(at url: URL) -> String? {
         let plistURL = url.appendingPathComponent("Contents/Info.plist")
         guard let dict = NSDictionary(contentsOf: plistURL) else { return nil }
         let short = (dict["CFBundleShortVersionString"] as? String) ?? ""
@@ -330,7 +181,7 @@ final class CoreAudioVirtualMic {
         return !short.isEmpty ? short : (build.isEmpty ? nil : build)
     }
 
-    static func translateUIDToDevice(_ uid: String) -> AudioDeviceID {
+    nonisolated static func translateUIDToDevice(_ uid: String) -> AudioDeviceID {
         var cfUID: CFString = uid as CFString
         var addr = AudioRouting.address(kAudioHardwarePropertyTranslateUIDToDevice)
         var dev = AudioDeviceID(kAudioObjectUnknown)
@@ -348,11 +199,11 @@ final class CoreAudioVirtualMic {
         return status == noErr ? dev : AudioDeviceID(kAudioObjectUnknown)
     }
 
-    var publicMicDeviceID: AudioDeviceID {
+    nonisolated var publicMicDeviceID: AudioDeviceID {
         Self.translateUIDToDevice(Self.deviceUID)
     }
 
-    var hiddenFeederDeviceID: AudioDeviceID {
+    nonisolated var hiddenFeederDeviceID: AudioDeviceID {
         Self.translateUIDToDevice(Self.feederUID)
     }
 
@@ -380,21 +231,20 @@ final class CoreAudioVirtualMic {
         let changed = nextState != driverState
         driverState = nextState
 
-        if loaded && watchedMicDeviceID != micID {
+        let currentWatched = cleanupLock.withLock { $0.watchedMicDeviceID }
+        if loaded && currentWatched != micID {
             attachMicDemandListener(to: micID)
-        } else if !loaded && watchedMicDeviceID != kAudioObjectUnknown {
+        } else if !loaded && currentWatched != kAudioObjectUnknown {
             detachMicDemandListener()
         }
 
         if changed {
-            DispatchQueue.main.async { [weak self] in
-                self?.onStateChange?()
-            }
+            onStateChange?()
         }
         return nextState
     }
 
-    func installOrUpdateDriver(completion: @escaping (Result<Void, Error>) -> Void) {
+    func installOrUpdateDriver(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
         guard let srcURL = Self.bundledDriverURL else {
             let err = VirtualMicError.bundledDriverMissing
             lastError = err.localizedDescription
@@ -410,7 +260,7 @@ final class CoreAudioVirtualMic {
 
         let srcPath = srcURL.path
         let dstPath = Self.installedDriverPath
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task.detached(priority: .userInitiated) { [weak self] in
             let quotedSrc = Self.shellSingleQuoted(srcPath)
             let quotedDst = Self.shellSingleQuoted(dstPath)
             let shellCmd = """
@@ -423,37 +273,33 @@ final class CoreAudioVirtualMic {
                 /bin/launchctl kickstart -k system/com.apple.audio.coreaudiod 2>/dev/null || /usr/bin/killall coreaudiod 2>/dev/null || true
                 """
             let result = Self.runPrivilegedShell(shellCmd, prompt: "Mic Pro Powerpack needs permission to install the Insta360 Mic Pro 48 kHz Hi-Fi Virtual Microphone driver.")
-            switch result {
-            case .failure(let err):
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.installingDriver = false
-                    self.lastError = err.localizedDescription
-                    self.refreshDriverStatus()
-                    self.onStateChange?()
-                    NSApp.setActivationPolicy(.regular)
-                    NSApp.activate(ignoringOtherApps: true)
-                    completion(.failure(err))
-                }
-            case .success:
+            var loaded = false
+            if case .success = result {
                 // Wait up to 4.5s for coreaudiod to come back up and register both devices.
                 let deadline = Date().addingTimeInterval(4.5)
-                var loaded = false
                 while Date() < deadline {
-                    usleep(200_000)
+                    try? await Task.sleep(for: .milliseconds(200))
                     if Self.translateUIDToDevice(Self.deviceUID) != kAudioObjectUnknown &&
                         Self.translateUIDToDevice(Self.feederUID) != kAudioObjectUnknown {
                         loaded = true
                         break
                     }
                 }
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.installingDriver = false
-                    self.refreshDriverStatus()
-                    NSApp.setActivationPolicy(.regular)
-                    NSApp.activate(ignoringOtherApps: true)
-                    if loaded {
+            }
+            let didLoad = loaded
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.installingDriver = false
+                self.refreshDriverStatus()
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+                switch result {
+                case .failure(let err):
+                    self.lastError = err.localizedDescription
+                    self.onStateChange?()
+                    completion(.failure(err))
+                case .success:
+                    if didLoad {
                         self.lastError = nil
                         self.onStateChange?()
                         completion(.success(()))
@@ -468,7 +314,7 @@ final class CoreAudioVirtualMic {
         }
     }
 
-    func uninstallDriver(completion: @escaping (Result<Void, Error>) -> Void) {
+    func uninstallDriver(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
         guard !installingDriver else { return }
         stop()
         installingDriver = true
@@ -476,7 +322,7 @@ final class CoreAudioVirtualMic {
         onStateChange?()
 
         let dstPath = Self.installedDriverPath
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task.detached(priority: .userInitiated) { [weak self] in
             let quotedDst = Self.shellSingleQuoted(dstPath)
             let shellCmd = """
                 /bin/rm -rf \(quotedDst) && \
@@ -484,9 +330,9 @@ final class CoreAudioVirtualMic {
                 """
             let result = Self.runPrivilegedShell(shellCmd, prompt: "Mic Pro Powerpack needs permission to remove the 48 kHz Virtual Microphone driver.")
             if case .success = result {
-                usleep(600_000)
+                try? await Task.sleep(for: .milliseconds(600))
             }
-            DispatchQueue.main.async {
+            await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.installingDriver = false
                 self.refreshDriverStatus()
@@ -506,11 +352,11 @@ final class CoreAudioVirtualMic {
         }
     }
 
-    private static func shellSingleQuoted(_ s: String) -> String {
+    private nonisolated static func shellSingleQuoted(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func runPrivilegedShell(_ command: String, prompt: String) -> Result<Void, Error> {
+    private nonisolated static func runPrivilegedShell(_ command: String, prompt: String) -> Result<Void, Error> {
         let escapedCmd = command
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -526,11 +372,13 @@ final class CoreAudioVirtualMic {
         process.standardOutput = FileHandle.nullDevice
         do {
             try process.run()
+            // Drain stderr before waiting for exit to prevent pipe-buffer deadlock on verbose output.
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             if process.terminationStatus == 0 {
                 return .success(())
             }
-            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            let errText = String(data: errData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if errText.contains("-128") || errText.localizedCaseInsensitiveContains("User canceled") {
                 return .failure(VirtualMicError.installerFailed("Installation canceled."))
@@ -568,19 +416,19 @@ final class CoreAudioVirtualMic {
 
         ring.reset()
         var procID: AudioDeviceIOProcID?
-        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        let ringPtr = Unmanaged.passUnretained(ring).toOpaque()
         let createStatus = AudioDeviceCreateIOProcID(
             feederID,
             { _, _, _, _, outData, _, clientData -> OSStatus in
                 guard let clientData else { return noErr }
-                let feeder = Unmanaged<CoreAudioVirtualMic>.fromOpaque(clientData).takeUnretainedValue()
+                let audioRing = Unmanaged<LockFreeAudioRing>.fromOpaque(clientData).takeUnretainedValue()
                 let abl = UnsafeMutableAudioBufferListPointer(outData)
                 guard let buf = abl.first, let raw = buf.mData else { return noErr }
                 let frames = Int(buf.mDataByteSize) / (2 * MemoryLayout<Float>.size)
-                feeder.ring.popStereoInterleaved(into: raw.assumingMemoryBound(to: Float.self), frames: frames)
+                audioRing.popStereoInterleaved(into: raw.assumingMemoryBound(to: Float.self), frames: frames)
                 return noErr
             },
-            selfPtr,
+            ringPtr,
             &procID
         )
         guard createStatus == noErr, let validProc = procID else {
@@ -599,16 +447,19 @@ final class CoreAudioVirtualMic {
             throw err
         }
 
-        feederDeviceID = feederID
-        feederIOProcID = validProc
+        cleanupLock.withLock { s in
+            s.feederDeviceID = feederID
+            s.feederIOProcID = validProc
+        }
         isActive = true
+        activeFlag.store(true, ordering: .releasing)
         lastError = nil
         onStateChange?()
     }
 
-    /// Called directly from LC3AudioSession's dedicated decode queue (zero main-thread hops).
-    func feedMonoInt16(_ samples: UnsafePointer<Int16>, count: Int) {
-        guard isActive else { return }
+    /// Called directly from LC3AudioSession's dedicated decode queue (zero main-thread hops, zero locks).
+    nonisolated func feedMonoInt16(_ samples: UnsafePointer<Int16>, count: Int) {
+        guard activeFlag.load(ordering: .acquiring) else { return }
         ring.pushInt16(samples, count: count)
     }
 
@@ -623,13 +474,18 @@ final class CoreAudioVirtualMic {
     }
 
     func stop() {
-        let wasActive = isActive || feederIOProcID != nil
-        if let proc = feederIOProcID, feederDeviceID != kAudioObjectUnknown {
-            _ = AudioDeviceStop(feederDeviceID, proc)
-            _ = AudioDeviceDestroyIOProcID(feederDeviceID, proc)
+        activeFlag.store(false, ordering: .releasing)
+        let (devID, proc) = cleanupLock.withLock { s -> (AudioDeviceID, AudioDeviceIOProcID?) in
+            let res = (s.feederDeviceID, s.feederIOProcID)
+            s.feederDeviceID = kAudioObjectUnknown
+            s.feederIOProcID = nil
+            return res
         }
-        feederIOProcID = nil
-        feederDeviceID = kAudioObjectUnknown
+        let wasActive = isActive || proc != nil
+        if let proc, devID != kAudioObjectUnknown {
+            _ = AudioDeviceStop(devID, proc)
+            _ = AudioDeviceDestroyIOProcID(devID, proc)
+        }
         ring.reset()
         isActive = false
         if wasActive {
@@ -637,80 +493,79 @@ final class CoreAudioVirtualMic {
         }
     }
 
+    private struct ListenerBlockBox: @unchecked Sendable {
+        let block: AudioObjectPropertyListenerBlock
+    }
+
     // MARK: - CoreAudio Client Demand Observer (Smart Ready Auto-Start)
 
     private func installSystemDevicesListener() {
         var addr = AudioRouting.address(kAudioHardwarePropertyDevices)
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            guard let self else { return }
-            self.refreshDriverStatus()
-            self.pollMicDemandState()
-        }
-        devicesListListener = block
+        let box = ListenerBlockBox(block: { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.refreshDriverStatus()
+                self.pollMicDemandState()
+            }
+        })
+        cleanupLock.withLock { $0.devicesListListener = box.block }
         _ = AudioObjectAddPropertyListenerBlock(
             AudioObjectID(kAudioObjectSystemObject),
             &addr,
             listenerQueue,
-            block
+            box.block
         )
     }
 
     private func attachMicDemandListener(to micID: AudioDeviceID) {
         detachMicDemandListener()
-        watchedMicDeviceID = micID
         var addr = AudioRouting.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.pollMicDemandState()
+        let box = ListenerBlockBox(block: { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.pollMicDemandState()
+            }
+        })
+        cleanupLock.withLock { s in
+            s.watchedMicDeviceID = micID
+            s.micRunningListener = box.block
         }
-        micRunningListener = block
-        _ = AudioObjectAddPropertyListenerBlock(micID, &addr, listenerQueue, block)
+        _ = AudioObjectAddPropertyListenerBlock(micID, &addr, listenerQueue, box.block)
         pollMicDemandState()
     }
 
     private func detachMicDemandListener() {
-        if let block = micRunningListener, watchedMicDeviceID != kAudioObjectUnknown {
+        let (watched, blockBox) = cleanupLock.withLock { s -> (AudioDeviceID, ListenerBlockBox?) in
+            let res = (s.watchedMicDeviceID, s.micRunningListener.map { ListenerBlockBox(block: $0) })
+            s.watchedMicDeviceID = kAudioObjectUnknown
+            s.micRunningListener = nil
+            return res
+        }
+        if let block = blockBox?.block, watched != kAudioObjectUnknown {
             var addr = AudioRouting.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-            _ = AudioObjectRemovePropertyListenerBlock(watchedMicDeviceID, &addr, listenerQueue, block)
+            _ = AudioObjectRemovePropertyListenerBlock(watched, &addr, listenerQueue, block)
         }
-        micRunningListener = nil
-        watchedMicDeviceID = kAudioObjectUnknown
-    }
-
-    private func removeListeners() {
-        detachMicDemandListener()
-        if let block = devicesListListener {
-            var addr = AudioRouting.address(kAudioHardwarePropertyDevices)
-            _ = AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, listenerQueue, block)
-        }
-        devicesListListener = nil
     }
 
     func pollMicDemandState() {
         let micID = publicMicDeviceID
         guard micID != kAudioObjectUnknown else {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if self.clientDemandActive || !self.activeClients.isEmpty {
-                    self.clientDemandActive = false
-                    self.activeClients = []
-                    self.onClientDemandChanged?(false, [])
-                    self.onStateChange?()
-                }
+            if clientDemandActive || !activeClients.isEmpty {
+                clientDemandActive = false
+                activeClients = []
+                onClientDemandChanged?(false, [])
+                onStateChange?()
             }
             return
         }
 
         let running = (AudioRouting.uint32(micID, selector: kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0
         let clients = Self.activeInputClientNames(for: micID)
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            let changed = (running != self.clientDemandActive) || (clients != self.activeClients)
-            self.clientDemandActive = running
-            self.activeClients = clients
-            if changed {
-                self.onClientDemandChanged?(running, clients)
-                self.onStateChange?()
-            }
+        let changed = (running != clientDemandActive) || (clients != activeClients)
+        clientDemandActive = running
+        activeClients = clients
+        if changed {
+            onClientDemandChanged?(running, clients)
+            onStateChange?()
         }
     }
 
@@ -732,11 +587,12 @@ final class CoreAudioVirtualMic {
         }
         var seen = Set<String>()
         var names: [String] = []
+        let runningApps = NSWorkspace.shared.runningApplications
         for bundle in bundles {
             let name: String
             if bundle == "cn.shandianshuo.desktop" {
                 name = "Shandianshuo"
-            } else if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundle }),
+            } else if let app = runningApps.first(where: { $0.bundleIdentifier == bundle }),
                       let localized = app.localizedName {
                 name = localized
             } else {

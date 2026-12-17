@@ -61,22 +61,88 @@ func renderedWallpaper(image: NSImage,options: WallpaperRenderOptions) throws ->
     NSGraphicsContext.restoreGraphicsState()
     let bannerTopY = hasLabel ? (options.labelPosition == .top ? 0 : 208 - Int(barHeight)) : -1
     let bannerBottomY = hasLabel ? (options.labelPosition == .top ? Int(barHeight) : 208) : -1
-    var errors=Array(repeating:[Double](repeating:0,count:3),count:240*240)
-    for y in 0..<240 { for x in 0..<240 {
+    guard let rawPixels = rep.bitmapData else { throw ProtocolError.invalidSettings }
+    let bytesPerRow = rep.bytesPerRow
+    // Flat RGB error diffusion buffer (zero per-pixel heap allocations).
+    var errors = [Double](repeating: 0, count: 240 * 240 * 3)
+    let palR = wallpaperRGB.map { Double($0[0]) }
+    let palG = wallpaperRGB.map { Double($0[1]) }
+    let palB = wallpaperRGB.map { Double($0[2]) }
+    let palU8R = wallpaperRGB.map { UInt8($0[0]) }
+    let palU8G = wallpaperRGB.map { UInt8($0[1]) }
+    let palU8B = wallpaperRGB.map { UInt8($0[2]) }
+    let satGlobal = options.saturation
+    let ditherEnabled = options.dither
+
+    for y in 0..<240 {
+        let rowBase = y * bytesPerRow
         let inBanner = hasLabel && y >= bannerTopY && y < bannerBottomY
-        let applyDither = options.dither && y < 208 && !inBanner
-        var pixel=[Int](repeating:0,count:4);rep.getPixel(&pixel,atX:x,y:y)
-        let luma=0.2126*Double(pixel[0])+0.7152*Double(pixel[1])+0.0722*Double(pixel[2])
-        let sat = inBanner ? 1.0 : options.saturation
-        let rgb=(0..<3).map { c in max(0,min(255,luma+(Double(pixel[c])-luma)*sat+(applyDither ? errors[y*240+x][c] : 0))) }
-        let nearest=wallpaperRGB.min { a,b in (0..<3).reduce(0.0){$0+pow(Double(a[$1])-rgb[$1],2)} < (0..<3).reduce(0.0){$0+pow(Double(b[$1])-rgb[$1],2)} }!
-        var output=nearest+[255];rep.setPixel(&output,atX:x,y:y)
-        if applyDither {
-            for (dx,dy,weight) in [(1,0,7.0/16),(-1,1,3.0/16),(0,1,5.0/16),(1,1,1.0/16)] where (0..<240).contains(x+dx) && (0..<208).contains(y+dy) {
-                for c in 0..<3 {errors[(y+dy)*240+x+dx][c]+=(rgb[c]-Double(nearest[c]))*weight}
+        let applyDither = ditherEnabled && y < 208 && !inBanner
+        let sat = inBanner ? 1.0 : satGlobal
+        let rowErrOffset = y * 240 * 3
+
+        for x in 0..<240 {
+            let px = rowBase + x * 4
+            let pR = Double(rawPixels[px])
+            let pG = Double(rawPixels[px + 1])
+            let pB = Double(rawPixels[px + 2])
+            let luma = 0.2126 * pR + 0.7152 * pG + 0.0722 * pB
+            let errIdx = rowErrOffset + x * 3
+
+            let r = max(0.0, min(255.0, luma + (pR - luma) * sat + (applyDither ? errors[errIdx] : 0.0)))
+            let g = max(0.0, min(255.0, luma + (pG - luma) * sat + (applyDither ? errors[errIdx + 1] : 0.0)))
+            let b = max(0.0, min(255.0, luma + (pB - luma) * sat + (applyDither ? errors[errIdx + 2] : 0.0)))
+
+            var bestIdx = 0
+            var bestDist = Double.greatestFiniteMagnitude
+            for i in 0..<6 {
+                let dr = palR[i] - r
+                let dg = palG[i] - g
+                let db = palB[i] - b
+                let d = dr * dr + dg * dg + db * db
+                if d < bestDist {
+                    bestDist = d
+                    bestIdx = i
+                }
+            }
+
+            rawPixels[px] = palU8R[bestIdx]
+            rawPixels[px + 1] = palU8G[bestIdx]
+            rawPixels[px + 2] = palU8B[bestIdx]
+            rawPixels[px + 3] = 255
+
+            if applyDither {
+                let eR = r - palR[bestIdx]
+                let eG = g - palG[bestIdx]
+                let eB = b - palB[bestIdx]
+                if x + 1 < 240 {
+                    let i1 = errIdx + 3
+                    errors[i1] += eR * (7.0 / 16.0)
+                    errors[i1 + 1] += eG * (7.0 / 16.0)
+                    errors[i1 + 2] += eB * (7.0 / 16.0)
+                }
+                if y + 1 < 208 {
+                    let nextRow = rowErrOffset + 240 * 3
+                    if x > 0 {
+                        let i2 = nextRow + (x - 1) * 3
+                        errors[i2] += eR * (3.0 / 16.0)
+                        errors[i2 + 1] += eG * (3.0 / 16.0)
+                        errors[i2 + 2] += eB * (3.0 / 16.0)
+                    }
+                    let i3 = nextRow + x * 3
+                    errors[i3] += eR * (5.0 / 16.0)
+                    errors[i3 + 1] += eG * (5.0 / 16.0)
+                    errors[i3 + 2] += eB * (5.0 / 16.0)
+                    if x + 1 < 240 {
+                        let i4 = nextRow + (x + 1) * 3
+                        errors[i4] += eR * (1.0 / 16.0)
+                        errors[i4 + 1] += eG * (1.0 / 16.0)
+                        errors[i4 + 2] += eB * (1.0 / 16.0)
+                    }
+                }
             }
         }
-    } }
+    }
     guard let data=rep.representation(using:.png,properties:[:]) else { throw ProtocolError.invalidSettings }
     _=try decodedWallpaperPanel(data);return data
 }

@@ -37,18 +37,31 @@ extension Probe {
     func waitForHandoffControl(id: String?,attempt: Int) {
         if peripheral != nil {
             guard attempt<25 else { completeDeviceHandoff(id:id,timedOut:true);return }
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { [weak self] in self?.waitForHandoffControl(id:id,attempt:attempt+1) };return
+            let probeBox = MainThreadWeakBox(self)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                probeBox.value?.waitForHandoffControl(id: id, attempt: attempt + 1)
+            }
+            return
         }
         guard let device=SystemBattery.device(),device.isConnected() else { completeDeviceHandoff(id:id,timedOut:false);return }
-        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let result=device.closeConnection()
-            DispatchQueue.main.async { self?.verifyDeviceHandoff(id:id,result:result,attempt:0) }
+        let probeBox = MainThreadWeakBox(self)
+        let deviceBox = SendableBox(device)
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result = deviceBox.value.closeConnection()
+            Task { @MainActor in
+                probeBox.value?.verifyDeviceHandoff(id: id, result: result, attempt: 0)
+            }
         }
     }
     func verifyDeviceHandoff(id: String?,result: IOReturn,attempt: Int) {
         if SystemBattery.device()?.isConnected() != true && peripheral == nil { completeDeviceHandoff(id:id,timedOut:false);return }
         guard attempt<20 else { log(String(format:"Handoff release unconfirmed, code=%08X",result));completeDeviceHandoff(id:id,timedOut:true);return }
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.5) { [weak self] in self?.verifyDeviceHandoff(id:id,result:result,attempt:attempt+1) }
+        let probeBox = MainThreadWeakBox(self)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            probeBox.value?.verifyDeviceHandoff(id: id, result: result, attempt: attempt + 1)
+        }
     }
     func completeDeviceHandoff(id: String?,timedOut: Bool) {
         _=handoffState.observeRelease(classicConnected:SystemBattery.device()?.isConnected() == true,controlConnected:peripheral != nil || serialProbeChannel != nil,timedOut:timedOut)

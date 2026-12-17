@@ -1,18 +1,16 @@
 import Foundation
-import ObjectiveC
 
-private var handoffObserverKey: UInt8 = 0
 private final class HandoffObserverRuntime: NSObject {
     var model = HandoffObservation()
-    var timer: Timer?
+    var timer: WeakRunLoopTimer?
     deinit { timer?.invalidate() }
 }
 
 extension Probe {
     private var handoffObserver: HandoffObserverRuntime {
-        if let value = objc_getAssociatedObject(self, &handoffObserverKey) as? HandoffObserverRuntime { return value }
+        if let value = handoffObserverStorage as? HandoffObserverRuntime { return value }
         let value = HandoffObserverRuntime()
-        objc_setAssociatedObject(self, &handoffObserverKey, value, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        handoffObserverStorage = value
         return value
     }
     private var handoffObservationSnapshot: HandoffObservation.Snapshot {
@@ -38,14 +36,15 @@ extension Probe {
         observer.timer?.invalidate(); observer.timer = nil
         logHandoffObservation(observer.model.begin(at: ProcessInfo.processInfo.systemUptime, snapshot: handoffObservationSnapshot))
         let generation = observer.model.generation
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self, weak observer] timer in
-            guard let self = self, let observer = observer else { timer.invalidate(); return }
+        observer.timer = WeakRunLoopTimer(timeInterval: 1, repeats: true) { [weak self, weak observer] in
+            guard let self = self, let observer = observer else { return }
             self.logHandoffObservation(observer.model.observe(at: ProcessInfo.processInfo.systemUptime,
                                                              snapshot: self.handoffObservationSnapshot, generation: generation))
-            if !observer.model.active { timer.invalidate(); observer.timer = nil }
+            if !observer.model.active {
+                observer.timer?.invalidate()
+                observer.timer = nil
+            }
         }
-        observer.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
     func stopHandoffObservation(source: String) {
         let observer = handoffObserver

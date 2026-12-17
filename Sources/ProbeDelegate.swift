@@ -74,6 +74,7 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
     var lastActionSummary: String?
     var screenUI: ScreenUIWorkflow?
     var handoffState = DeviceHandoffState(suppressed:UserDefaults.standard.bool(forKey:"handoffSuppressConnections"))
+    var handoffObserverStorage: AnyObject?
     var returnMacRequestID: String?
     var controlWanted = false
     var reconnectAttempts = 0
@@ -116,7 +117,7 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
     let logURL = URL(fileURLWithPath: projectRoot + "/logs/probe.log")
 
     func log(_ value: String) {
-        let line = ISO8601DateFormatter().string(from: Date()) + " " + value + "\n"
+        let line = Date().formatted(.iso8601) + " " + value + "\n"
         textView?.textStorage?.append(NSAttributedString(string: line))
         textView?.scrollToEndOfDocument(nil)
         if let handle = try? FileHandle(forWritingTo: logURL) {
@@ -714,8 +715,8 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
             do {
                 try process.run()
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3) { if process.isRunning { process.terminate() } }
-                process.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
                 if process.terminationStatus == 0, let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                    let value = object["percent"] as? Int, (1...100).contains(value) { level = value }
             } catch {}
@@ -852,7 +853,9 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
     @objc func showDiagnostic() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     func teardownAllChannels() {
         lc3Session?.stop()
-        virtualMic?.stop()
+        MainActor.assumeIsolated {
+            virtualMic?.stop()
+        }
         port10Session?.cancel()
         port10Session?.closeWarmChannel()
         interactiveTest?.close()

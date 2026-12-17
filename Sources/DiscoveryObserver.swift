@@ -5,7 +5,7 @@ import CoreBluetooth
 /// It never opens a connection or accesses characteristics.
 final class DiscoveryObserver: NSObject, CBCentralManagerDelegate {
     private var manager: CBCentralManager?
-    private var deadline: Timer?
+    private var deadline: WeakRunLoopTimer?
     private var finished = false
     private var systemEnumerationPerformed = false
     private var model: DiscoveryObservationModel
@@ -13,8 +13,9 @@ final class DiscoveryObserver: NSObject, CBCentralManagerDelegate {
     init(verifiedIdentifier: UUID?, completion: @escaping ([String:Any]) -> Void) {
         model=DiscoveryObservationModel(verifiedIdentifier:verifiedIdentifier,startedAt:Date());self.completion=completion
         super.init()
-        deadline=Timer(timeInterval:DiscoveryObservationModel.duration,repeats:false) { [weak self] _ in self?.stop(reason:"deadline") }
-        RunLoop.main.add(deadline!,forMode:.common)
+        deadline = WeakRunLoopTimer(timeInterval: DiscoveryObservationModel.duration, repeats: false) { [weak self] in
+            self?.stop(reason: "deadline")
+        }
         manager=CBCentralManager(delegate:self,queue:.main,options:[CBCentralManagerOptionShowPowerAlertKey:false])
     }
     func stop(reason: String = "user_stopped") {

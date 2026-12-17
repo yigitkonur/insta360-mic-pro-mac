@@ -11,7 +11,6 @@ struct MicHardwareSilhouetteView: View {
     var ringAccent: Color? = nil
     var pulsing: Bool = false
 
-    @State private var pulseActive = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var effectiveRingColor: Color {
@@ -25,10 +24,13 @@ struct MicHardwareSilhouetteView: View {
         ZStack {
             // Subtle outer status aura when streaming or recording
             if pulsing && !reduceMotion {
-                Circle()
-                    .stroke(effectiveRingColor.opacity(pulseActive ? 0.08 : 0.42), lineWidth: max(2, size * 0.025))
-                    .scaleEffect(pulseActive ? 1.07 : 1.0)
-                    .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: pulseActive)
+                PhaseAnimator([false, true]) { expanded in
+                    Circle()
+                        .stroke(effectiveRingColor.opacity(expanded ? 0.08 : 0.42), lineWidth: max(2, size * 0.025))
+                        .scaleEffect(expanded ? 1.07 : 1.0)
+                } animation: { _ in
+                    .easeInOut(duration: 1.4)
+                }
             }
 
             // Outer anodized metallic housing bezel
@@ -129,12 +131,6 @@ struct MicHardwareSilhouetteView: View {
             .padding(size * 0.09)
         }
         .frame(width: size, height: size)
-        .onAppear {
-            if pulsing && !reduceMotion { pulseActive = true }
-        }
-        .onChange(of: pulsing) { _, nowPulsing in
-            pulseActive = nowPulsing && !reduceMotion
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "Insta360 Mic Pro hardware preview, \(connected ? "connected" : "disconnected")\(recording ? ", onboard recording active" : "")"

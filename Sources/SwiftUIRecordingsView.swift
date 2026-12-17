@@ -1,12 +1,53 @@
 import AppKit
 import SwiftUI
 
+private struct RecordingSortComparator: SortComparator, Sendable {
+    enum Column: Hashable, Sendable {
+        case name
+        case fileTime
+        case durationSeconds
+        case sizeBytes
+        case sourceKind
+    }
+
+    var column: Column
+    var order: SortOrder
+
+    init(_ column: Column, order: SortOrder = .forward) {
+        self.column = column
+        self.order = order
+    }
+
+    func compare(_ lhs: RecordingRow, _ rhs: RecordingRow) -> ComparisonResult {
+        let base: ComparisonResult
+        switch column {
+        case .name:
+            base = lhs.name.localizedStandardCompare(rhs.name)
+        case .fileTime:
+            base = lhs.fileTime < rhs.fileTime ? .orderedAscending : (lhs.fileTime > rhs.fileTime ? .orderedDescending : .orderedSame)
+        case .durationSeconds:
+            base = lhs.durationSeconds < rhs.durationSeconds ? .orderedAscending : (lhs.durationSeconds > rhs.durationSeconds ? .orderedDescending : .orderedSame)
+        case .sizeBytes:
+            base = lhs.sizeBytes < rhs.sizeBytes ? .orderedAscending : (lhs.sizeBytes > rhs.sizeBytes ? .orderedDescending : .orderedSame)
+        case .sourceKind:
+            base = lhs.sourceKind.localizedStandardCompare(rhs.sourceKind)
+        }
+        guard order == .reverse else { return base }
+        switch base {
+        case .orderedAscending: return .orderedDescending
+        case .orderedDescending: return .orderedAscending
+        case .orderedSame: return .orderedSame
+        }
+    }
+}
+
 struct SwiftUIRecordingsView: View {
     @Bindable var store: MicProStore
     @State private var selectedID: RecordingRow.ID?
-    @State private var sortOrder: [KeyPathComparator<RecordingRow>] = [
-        KeyPathComparator(\.fileTime, order: .reverse)
+    @State private var sortOrder: [RecordingSortComparator] = [
+        RecordingSortComparator(.fileTime, order: .reverse)
     ]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var filteredRecordings: [RecordingRow] {
         let q = store.recordingSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -59,8 +100,7 @@ struct SwiftUIRecordingsView: View {
                                 Text("Connect Bluetooth")
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.busy)
+                        .prominentWhenEnabled(!store.busy)
                     }
                 } else if let err = store.recordingScanError {
                     ContentUnavailableView {
@@ -71,8 +111,7 @@ struct SwiftUIRecordingsView: View {
                         Button("Retry") {
                             store.refreshRecordings()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.recordingTransferActive)
+                        .prominentWhenEnabled(!store.recordingTransferActive)
                     }
                 } else if store.hasScannedRecordings {
                     ContentUnavailableView {
@@ -95,13 +134,12 @@ struct SwiftUIRecordingsView: View {
                         Button("Load Recordings") {
                             store.refreshRecordings()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
+                        .prominentWhenEnabled(!store.recordingTransferActive && store.primaryControlAvailable)
                     }
                 }
             } else {
                 Table(of: RecordingRow.self, selection: $selectedID, sortOrder: $sortOrder) {
-                    TableColumn("Recording", value: \.name) { row in
+                    TableColumn("Recording", sortUsing: RecordingSortComparator(.name)) { row in
                         Label(row.humanTitle, systemImage: row.isTranscodedWAV ? "waveform" : "doc.text")
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -109,28 +147,28 @@ struct SwiftUIRecordingsView: View {
                     }
                     .width(min: 200, ideal: 260)
 
-                    TableColumn("Recorded", value: \.fileTime) { row in
+                    TableColumn("Recorded", sortUsing: RecordingSortComparator(.fileTime)) { row in
                         Text(row.recordedDateText)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 120, ideal: 146, max: 175)
 
-                    TableColumn("Duration", value: \.durationSeconds) { row in
+                    TableColumn("Duration", sortUsing: RecordingSortComparator(.durationSeconds)) { row in
                         Text(row.durationText)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 60, ideal: 74, max: 96)
 
-                    TableColumn("Size", value: \.sizeBytes) { row in
+                    TableColumn("Size", sortUsing: RecordingSortComparator(.sizeBytes)) { row in
                         Text(row.sizeText)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 64, ideal: 76, max: 96)
 
-                    TableColumn("Format", value: \.sourceKind) { row in
+                    TableColumn("Format", sortUsing: RecordingSortComparator(.sourceKind)) { row in
                         Text(row.shortFormatTag)
                             .font(.caption2.monospaced().weight(.medium))
                             .foregroundStyle(.secondary)
@@ -144,16 +182,29 @@ struct SwiftUIRecordingsView: View {
                     ForEach(filteredRecordings) { row in
                         TableRow(row)
                             .contextMenu {
-                                Button("Export via Bluetooth…") {
+                                Button {
                                     store.downloadRecording(row)
+                                } label: {
+                                    Label("Export via Bluetooth…", systemImage: "square.and.arrow.down")
                                 }
                                 .disabled(store.recordingTransferActive)
 
-                                Button("Copy Original Filename") {
+                                Divider()
+
+                                Button {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(row.name, forType: .string)
                                     store.setToolbarStatus("Copied \(row.name)")
+                                } label: {
+                                    Label("Copy Original Filename", systemImage: "doc.on.doc")
                                 }
+
+                                Button {
+                                    store.refreshRecordings()
+                                } label: {
+                                    Label("Refresh Recordings", systemImage: "arrow.clockwise")
+                                }
+                                .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
                             }
                     }
                 }
@@ -171,6 +222,7 @@ struct SwiftUIRecordingsView: View {
                 transferFooter
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.recordingTransferActive)
         .navigationTitle("Recordings")
         .searchable(text: $store.recordingSearch, placement: .toolbar, prompt: "Search recordings")
         .toolbar {
@@ -183,27 +235,15 @@ struct SwiftUIRecordingsView: View {
                 .help("Scan Mic Pro recordings over Bluetooth")
                 .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
 
-                Group {
-                    if selectedRow != nil && !store.recordingTransferActive {
-                        Button {
-                            if let row = selectedRow {
-                                store.downloadRecording(row)
-                            }
-                        } label: {
-                            Label("Export", systemImage: "square.and.arrow.down")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else {
-                        Button {
-                        } label: {
-                            Label("Export", systemImage: "square.and.arrow.down")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(true)
+                Button {
+                    if let row = selectedRow {
+                        store.downloadRecording(row)
                     }
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.down")
+                        .labelStyle(.titleAndIcon)
                 }
+                .prominentWhenEnabled(selectedRow != nil && !store.recordingTransferActive)
                 .help(selectedRow == nil ? "Select a recording first to export over Bluetooth" : "Wirelessly export selected recording over Bluetooth (original stays on Mic Pro)")
             }
         }
@@ -254,11 +294,13 @@ struct SwiftUIRecordingsView: View {
                         NSWorkspace.shared.open(URL(fileURLWithPath: exported))
                     }
                     .controlSize(.small)
+                    .help("Open the last exported recording in its default audio player")
 
                     Button("Show in Finder") {
                         store.revealInFinder(URL(fileURLWithPath: exported))
                     }
                     .controlSize(.small)
+                    .help("Reveal the exported file in Finder")
                 }
 
                 if store.recordingTransferActive && store.recordingTransferCanCancel {
@@ -266,6 +308,7 @@ struct SwiftUIRecordingsView: View {
                         store.cancelRecordingTransfer()
                     }
                     .controlSize(.small)
+                    .help("Cancel the current Bluetooth transfer (original recording remains safe on Mic Pro)")
                 }
             }
 
@@ -273,9 +316,12 @@ struct SwiftUIRecordingsView: View {
                 if store.isScanningRecordingList || store.recordingTransferFraction <= 0 {
                     ProgressView()
                         .progressViewStyle(.linear)
+                        .accessibilityLabel("Scanning recordings over Bluetooth")
                 } else {
                     ProgressView(value: store.recordingTransferFraction)
                         .progressViewStyle(.linear)
+                        .accessibilityLabel("Bluetooth recording export progress")
+                        .accessibilityValue("\(Int((store.recordingTransferFraction * 100).rounded())) percent")
                     if !store.recordingTransferMetrics.isEmpty {
                         Text(store.recordingTransferMetrics)
                             .font(.caption2.monospacedDigit())

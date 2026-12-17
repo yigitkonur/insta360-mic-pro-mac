@@ -1,7 +1,7 @@
 import Foundation
 import CoreAudio
 
-struct AudioDevice: Identifiable, Hashable {
+struct AudioDevice: Identifiable, Hashable, Sendable {
     let id: AudioDeviceID
     let uid: String
     let name: String
@@ -9,11 +9,12 @@ struct AudioDevice: Identifiable, Hashable {
     let outputChannels: Int
     let canBeDefaultInput: Bool
     let canBeDefaultOutput: Bool
+    let isBluetooth: Bool
 }
 
-enum AudioDirection { case input, output }
+enum AudioDirection: Sendable { case input, output }
 
-struct AudioRoutingError: LocalizedError {
+struct AudioRoutingError: LocalizedError, Sendable {
     let message: String
     var errorDescription: String? { message }
 }
@@ -131,6 +132,7 @@ struct AudioRouting {
             let canDefIn = inCh > 0 && ((uint32(id, selector: kAudioDevicePropertyDeviceCanBeDefaultDevice, scope: kAudioObjectPropertyScopeInput) ?? 1) != 0)
             let canDefOut = outCh > 0 && ((uint32(id, selector: kAudioDevicePropertyDeviceCanBeDefaultDevice, scope: kAudioObjectPropertyScopeOutput) ?? 1) != 0)
             if !includeNonDefault && !canDefIn && !canDefOut { return nil }
+            let isBT = transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
             return AudioDevice(
                 id: id,
                 uid: uid,
@@ -138,7 +140,8 @@ struct AudioRouting {
                 inputChannels: inCh,
                 outputChannels: outCh,
                 canBeDefaultInput: canDefIn,
-                canBeDefaultOutput: canDefOut
+                canBeDefaultOutput: canDefOut,
+                isBluetooth: isBT
             )
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

@@ -44,20 +44,30 @@ extension Probe {
             if let relative = relative {
                 let worker = USBRecordingTransfer(id:id,store:store,relative:relative,destination:URL(fileURLWithPath:projectRoot+"/recordings"))
                 usbRecordingTransfer=worker
-                DispatchQueue.global(qos:.utility).async { [weak self] in
-                    let result=worker.run()
-                    DispatchQueue.main.async {
-                        guard let self=self else{return};self.lastRecordingTransferEndedAt=Date();self.usbRecordingTransfer=nil
-                        self.agentReply(id,result)
+                let probeBox = MainThreadWeakBox(self)
+                let workerBox = SendableBox(worker)
+                DispatchQueue.global(qos:.utility).async {
+                    let resultBox = SendableBox(workerBox.value.run())
+                    Task { @MainActor in
+                        guard let probe = probeBox.value else { return }
+                        probe.lastRecordingTransferEndedAt = Date()
+                        probe.usbRecordingTransfer = nil
+                        probe.agentReply(id, resultBox.value)
                     }
                 }
             } else {
                 usbInventoryBusy=true
-                DispatchQueue.global(qos:.utility).async { [weak self] in
+                let probeBox = MainThreadWeakBox(self)
+                let storeBox = SendableBox(store)
+                DispatchQueue.global(qos:.utility).async {
                     let result: [String:Any]
-                    do { let items=try store.inventory();result=["ok":true,"action":"recordings-list","transport":"usb","usb_root":store.root.path,"items":items,"total":items.count,"index_complete":true,"scope":"usb_recording_files","read_only":true] }
+                    do { let items=try storeBox.value.inventory();result=["ok":true,"action":"recordings-list","transport":"usb","usb_root":storeBox.value.root.path,"items":items,"total":items.count,"index_complete":true,"scope":"usb_recording_files","read_only":true] }
                     catch { result=["ok":false,"action":"recordings-list","error":error.localizedDescription] }
-                    DispatchQueue.main.async { self?.usbInventoryBusy=false;self?.agentReply(id,result) }
+                    let resultBox = SendableBox(result)
+                    Task { @MainActor in
+                        probeBox.value?.usbInventoryBusy = false
+                        probeBox.value?.agentReply(id, resultBox.value)
+                    }
                 }
             }
             return

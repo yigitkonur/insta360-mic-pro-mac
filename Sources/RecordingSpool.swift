@@ -10,7 +10,7 @@ private let x25Table: [UInt16] = (0..<256).map { value in
     for _ in 0..<8 { crc = crc & 1 == 0 ? crc >> 1 : (crc >> 1) ^ 0x8408 }
     return crc
 }
-struct OggFileValidation { let pages: Int; let crc16: UInt16 }
+struct OggFileValidation: Sendable { let pages: Int; let crc16: UInt16 }
 func validateOggFile(at url: URL) throws -> OggFileValidation {
     let h = try FileHandle(forReadingFrom: url); defer { try? h.close() }
     var pages = 0; var flags: UInt8 = 0; var whole: UInt16 = 0xFFFF

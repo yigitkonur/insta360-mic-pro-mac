@@ -24,6 +24,7 @@ final class AppUpdater: NSObject {
 
     var automaticallyChecksForUpdates: Bool {
         get {
+            access(keyPath: \.automaticallyChecksForUpdates)
             #if canImport(Sparkle)
             return controller?.updater.automaticallyChecksForUpdates ?? false
             #else
@@ -31,14 +32,17 @@ final class AppUpdater: NSObject {
             #endif
         }
         set {
-            #if canImport(Sparkle)
-            controller?.updater.automaticallyChecksForUpdates = newValue
-            #endif
+            withMutation(keyPath: \.automaticallyChecksForUpdates) {
+                #if canImport(Sparkle)
+                controller?.updater.automaticallyChecksForUpdates = newValue
+                #endif
+            }
         }
     }
 
     var automaticallyDownloadsUpdates: Bool {
         get {
+            access(keyPath: \.automaticallyDownloadsUpdates)
             #if canImport(Sparkle)
             return controller?.updater.automaticallyDownloadsUpdates ?? false
             #else
@@ -46,9 +50,11 @@ final class AppUpdater: NSObject {
             #endif
         }
         set {
-            #if canImport(Sparkle)
-            controller?.updater.automaticallyDownloadsUpdates = newValue
-            #endif
+            withMutation(keyPath: \.automaticallyDownloadsUpdates) {
+                #if canImport(Sparkle)
+                controller?.updater.automaticallyDownloadsUpdates = newValue
+                #endif
+            }
         }
     }
 
@@ -79,16 +85,16 @@ final class AppUpdater: NSObject {
             lastCheckedDate = ctrl.updater.lastUpdateCheckDate
             statusNote = nil
 
-            canCheckObs = ctrl.updater.observe(\.canCheckForUpdates, options: [.new]) { [weak self] updater, _ in
-                let value = updater.canCheckForUpdates
-                Task { @MainActor in
-                    self?.canCheckForUpdates = value
+            canCheckObs = ctrl.updater.observe(\.canCheckForUpdates, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let updater = self.controller?.updater else { return }
+                    self.canCheckForUpdates = updater.canCheckForUpdates
                 }
             }
-            lastCheckObs = ctrl.updater.observe(\.lastUpdateCheckDate, options: [.new]) { [weak self] updater, _ in
-                let date = updater.lastUpdateCheckDate
-                Task { @MainActor in
-                    self?.lastCheckedDate = date
+            lastCheckObs = ctrl.updater.observe(\.lastUpdateCheckDate, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let updater = self.controller?.updater else { return }
+                    self.lastCheckedDate = updater.lastUpdateCheckDate
                 }
             }
         } catch {

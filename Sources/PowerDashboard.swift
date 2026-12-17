@@ -50,10 +50,14 @@ extension Probe {
                 }
                 self.refreshBatteryDisplay()
                 if needsFullMetadata {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                        guard let self = self, !self.deviceTransactionBusy, !self.handoffSuppressed, self.primaryControlAvailable, self.peripheral == nil else { return }
-                        if self.port10Session == nil { self.port10Session = Port10DirectSession(probe: self) }
-                        self.port10Session?.startSettingsGet(id: nil)
+                    let probeBox = MainThreadWeakBox(self)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(500))
+                        guard let probe = probeBox.value,
+                              !probe.deviceTransactionBusy, !probe.handoffSuppressed,
+                              probe.primaryControlAvailable, probe.peripheral == nil else { return }
+                        if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
+                        probe.port10Session?.startSettingsGet(id: nil)
                     }
                 } else if let inv = plan?.wallpaperInventory {
                     self.scheduleAutoSyncWallpaperIfNeeded(inventory: inv)

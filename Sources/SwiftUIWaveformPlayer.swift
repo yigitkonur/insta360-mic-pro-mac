@@ -4,10 +4,15 @@ import SwiftUI
 /// Extracts normalized PCM amplitude envelopes from a local WAV file off the main actor.
 actor WaveformPeakCache {
     static let shared = WaveformPeakCache()
+    private static let maxEntries = 32
     private var cache: [String: (peaks: [Float], duration: TimeInterval)] = [:]
+    private var keyOrder: [String] = []
 
     func load(url: URL, barCount: Int = 72) -> (peaks: [Float], duration: TimeInterval) {
-        let key = "\(url.path)#\(barCount)"
+        let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let sizeStamp = vals?.fileSize ?? 0
+        let mtimeStamp = vals?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0
+        let key = "\(url.path)#\(barCount)#\(sizeStamp)#\(mtimeStamp)"
         if let hit = cache[key] { return hit }
 
         let fallback = (Array(repeating: Float(0.12), count: barCount), TimeInterval(0))
@@ -56,6 +61,13 @@ actor WaveformPeakCache {
             return max(0.08, min(1.0, scaled))
         }
         let result = (normalized, duration)
+        if cache[key] == nil {
+            keyOrder.append(key)
+            if keyOrder.count > Self.maxEntries {
+                let oldest = keyOrder.removeFirst()
+                cache.removeValue(forKey: oldest)
+            }
+        }
         cache[key] = result
         return result
     }
@@ -71,6 +83,7 @@ struct SwiftUIWaveformPlayer: View {
     @State private var fileDuration: TimeInterval = 0
     @State private var isScrubbing = false
     @State private var scrubFraction: Double = 0
+    @FocusState private var isPlayerFocused: Bool
 
     private var isActiveURL: Bool {
         store.playingTakeURL == url
@@ -112,7 +125,11 @@ struct SwiftUIWaveformPlayer: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlayingThis)) { _ in
                 let liveTime: TimeInterval = {
                     if isScrubbing { return scrubFraction * resolvedDuration }
-                    if isActiveURL { return store.wavPlayer.currentTime }
+                    if isActiveURL {
+                        // Read live AVAudioPlayer time while playing (30 Hz TimelineView);
+                        // read observable store.playbackTime when paused so discrete seek/skip updates UI immediately.
+                        return isPlayingThis ? store.wavPlayer.currentTime : store.playbackTime
+                    }
                     return 0
                 }()
                 let progress = resolvedDuration > 0 ? max(0, min(1, liveTime / resolvedDuration)) : 0
@@ -155,6 +172,7 @@ struct SwiftUIWaveformPlayer: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { value in
+                                    isPlayerFocused = true
                                     isScrubbing = true
                                     scrubFraction = max(0, min(1, value.location.x / width))
                                 }
@@ -185,16 +203,18 @@ struct SwiftUIWaveformPlayer: View {
 
                         HStack(spacing: 14) {
                             Button {
+                                isPlayerFocused = true
                                 store.wavPlayer.skip(by: -5, url: url)
                             } label: {
                                 Image(systemName: "gobackward.5")
                                     .font(.body)
                             }
                             .buttonStyle(.borderless)
-                            .help("Back 5 seconds")
+                            .help(isPlayerFocused ? "Back 5 seconds (←)" : "Back 5 seconds")
                             .accessibilityLabel("Skip back 5 seconds")
 
                             Button {
+                                isPlayerFocused = true
                                 store.wavPlayer.toggle(url: url)
                             } label: {
                                 Image(systemName: isPlayingThis ? "pause.circle.fill" : "play.circle.fill")
@@ -202,17 +222,18 @@ struct SwiftUIWaveformPlayer: View {
                                     .foregroundStyle(Color.accentColor)
                             }
                             .buttonStyle(.plain)
-                            .help(isPlayingThis ? "Pause (Space)" : "Play (Space)")
+                            .help(isPlayerFocused ? (isPlayingThis ? "Pause (Space)" : "Play (Space)") : (isPlayingThis ? "Pause clip" : "Play clip"))
                             .accessibilityLabel(isPlayingThis ? "Pause clip" : "Play clip")
 
                             Button {
+                                isPlayerFocused = true
                                 store.wavPlayer.skip(by: 5, url: url)
                             } label: {
                                 Image(systemName: "goforward.5")
                                     .font(.body)
                             }
                             .buttonStyle(.borderless)
-                            .help("Forward 5 seconds")
+                            .help(isPlayerFocused ? "Forward 5 seconds (→)" : "Forward 5 seconds")
                             .accessibilityLabel("Skip forward 5 seconds")
                         }
 
@@ -230,8 +251,26 @@ struct SwiftUIWaveformPlayer: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
+                .strokeBorder(
+                    isPlayerFocused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor).opacity(0.5),
+                    lineWidth: 1
+                )
         )
+        .focusable()
+        .focusEffectDisabled()
+        .focused($isPlayerFocused)
+        .onKeyPress(.space) {
+            store.wavPlayer.toggle(url: url)
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            store.wavPlayer.skip(by: -5, url: url)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            store.wavPlayer.skip(by: 5, url: url)
+            return .handled
+        }
         .task(id: url) {
             let loaded = await WaveformPeakCache.shared.load(url: url, barCount: 72)
             peaks = loaded.peaks

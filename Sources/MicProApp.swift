@@ -122,11 +122,12 @@ struct MicProMenuBarLabel: View {
         openWindow(id: "studio")
         NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 90_000_000)
+            try? await Task.sleep(for: .milliseconds(90))
             NSApp.activate(ignoringOtherApps: true)
             if let win = NSApp.windows.first(where: { $0.title == "Mic Pro Powerpack" || $0.identifier?.rawValue.contains("studio") == true }) {
                 win.deminiaturize(nil)
                 win.makeKeyAndOrderFront(nil)
+                win.orderFrontRegardless()
             }
         }
     }
@@ -135,12 +136,18 @@ struct MicProMenuBarLabel: View {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         openSettings()
-        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-            _ = NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-        }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 90_000_000)
+            try? await Task.sleep(for: .milliseconds(90))
             NSApp.activate(ignoringOtherApps: true)
+            if let win = NSApp.windows.first(where: {
+                $0.identifier?.rawValue.localizedCaseInsensitiveContains("settings") == true
+                    || $0.title.localizedCaseInsensitiveContains("Settings")
+                    || ["General", "Quick Access", "AI Artwork", "Diagnostics"].contains($0.title)
+            }) {
+                win.deminiaturize(nil)
+                win.makeKeyAndOrderFront(nil)
+                win.orderFrontRegardless()
+            }
         }
     }
 }

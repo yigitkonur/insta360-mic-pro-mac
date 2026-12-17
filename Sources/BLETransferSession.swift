@@ -48,7 +48,7 @@ final class BLETransferSession: NSObject, CBCentralManagerDelegate, CBPeripheral
     private var listPlan: RecordingListPlan?
     private var downloadPlan: RecordingDownloadPlan?
 
-    private var timer: Timer?
+    private var timer: WeakRunLoopTimer?
     private var stage: Stage = .releasingClassic
     private var stageStarted = Date()
     private var lastActivity = Date()
@@ -147,15 +147,16 @@ final class BLETransferSession: NSObject, CBCentralManagerDelegate, CBPeripheral
         lastActivity = Date()
         log("Starting BLE wireless transfer for file_id=\(fileID) transcode=\(isTranscode)")
 
-        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
-        timer = t
-        RunLoop.main.add(t, forMode: .common)
+        timer = WeakRunLoopTimer(timeInterval: 0.1, repeats: true) { [weak self] in
+            self?.tick()
+        }
 
         if let device = SystemBattery.device(), device.isConnected() {
             classicDisconnectSent = true
             log("Closing Classic Bluetooth link before opening BLE GATT")
+            let deviceBox = SendableBox(device)
             DispatchQueue.global(qos: .userInitiated).async {
-                _ = device.closeConnection()
+                _ = deviceBox.value.closeConnection()
             }
         } else {
             beginBLE()
@@ -627,8 +628,9 @@ final class BLETransferSession: NSObject, CBCentralManagerDelegate, CBPeripheral
               let device = SystemBattery.device(), device.isConnected() else { return }
         lastClassicRecloseAt = now
         log("Classic BT reconnected while waiting for BLE; releasing Classic link so BLE advertising stays active")
+        let deviceBox = SendableBox(device)
         DispatchQueue.global(qos: .userInitiated).async {
-            _ = device.closeConnection()
+            _ = deviceBox.value.closeConnection()
         }
     }
 
@@ -680,10 +682,11 @@ final class BLETransferSession: NSObject, CBCentralManagerDelegate, CBPeripheral
         guard !classicReconnectSent else { return }
         classicReconnectSent = true
         log("Reconnecting Classic Bluetooth after BLE transfer…")
+        let deviceBox = SendableBox(device)
         DispatchQueue.global(qos: .userInitiated).async {
             // Brief settle for Mic Pro radio to switch back from BLE OPUS to Classic BR/EDR connectable.
             Thread.sleep(forTimeInterval: 0.9)
-            _ = device.openConnection()
+            _ = deviceBox.value.openConnection()
         }
     }
 

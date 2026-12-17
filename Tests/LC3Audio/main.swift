@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import Synchronization
 
 func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
     if !condition() {
@@ -191,4 +192,102 @@ expect(
     "Mic Pro Bluetooth device must remain visible"
 )
 
-print("PASS: LC3 48kHz packet CRC/resync, WAVWriter, liblc3 decode, TXSettingsCodec batching, and CoreAudio HAL privacy filter")
+// 7. Test LockFreeAudioRing SPSC invariants: pre-roll silence, backlog cap, anti-click fade, reset, and multi-threaded stress
+do {
+    let ring = LockFreeAudioRing()
+    var stereoOut = [Float](repeating: 1.0, count: 512 * 2)
+
+    // Before pre-roll threshold (1440 samples), output must stay silent.
+    let smallPush = [Int16](repeating: 16_384, count: 480)
+    smallPush.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(!ring.isPrimed, "ring should not prime before preRollSamples")
+    stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 512) }
+    expect(stereoOut.allSatisfy { $0 == 0 }, "unprimed ring must output silence")
+
+    // Push past pre-roll (total 1920 >= 1440): ring primes and outputs valid stereo audio in [-1, 1].
+    let chunk = [Int16](repeating: 16_384, count: 1_440)
+    chunk.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(ring.isPrimed, "ring must prime once preRollSamples reached")
+    stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 512) }
+    expect(stereoOut[0] == stereoOut[1] && stereoOut[511 * 2] > 0.4, "stereo interleaved channels match and ramp up")
+    expect(stereoOut.allSatisfy { $0.isFinite && abs($0) <= 1.0 }, "all popped samples finite and bounded")
+
+    // Burst past maxBacklogSamples (4800): consumer trims backlog cleanly to preRollSamples with smooth crossfade.
+    let burst = [Int16](repeating: 8_192, count: 6_000)
+    burst.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(ring.availableSamples > ring.maxBacklogSamples, "burst exceeds maxBacklogSamples prior to consumer pop")
+    stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 256) }
+    expect(ring.availableSamples <= ring.preRollSamples, "consumer must trim backlog to <= preRollSamples (got \(ring.availableSamples))")
+    expect(stereoOut[0] > 0.4, "backlog trim must crossfade smoothly from previous sample instead of dropping to 0 (got \(stereoOut[0]))")
+
+    // Drain to underrun and verify smooth mono anti-click fade-out + re-prime cycle.
+    let monoRing = LockFreeAudioRing()
+    let monoFill = [Int16](repeating: 16_384, count: 1_500)
+    monoFill.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
+    var monoOut = [Float](repeating: 0, count: 1_800)
+    monoOut.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 1_800) }
+    expect(monoOut[1_499] > 0.45, "mono pop plays buffered audio cleanly")
+    expect(monoOut[1_500] > 0.4 && monoOut[1_620] > 0.1 && monoOut[1_620] < monoOut[1_500] && monoOut[1_799] == 0, "mono underrun must smoothly fade out without a click")
+    expect(!monoRing.isPrimed, "ring unprimes after underrun")
+    // Partial push below pre-roll stays silent; reaching pre-roll re-primes cleanly.
+    smallPush.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(!monoRing.isPrimed, "ring stays unprimed below preRollSamples after underrun")
+    var silentCheck = [Float](repeating: 1.0, count: 256)
+    silentCheck.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 256) }
+    expect(silentCheck.allSatisfy { $0 == 0 }, "ring outputs silence while re-buffering pre-roll")
+    chunk.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(monoRing.isPrimed, "ring re-primes once preRollSamples refilled")
+    silentCheck.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 256) }
+    expect(silentCheck[255] > 0.4, "ring resumes live audio after re-prime")
+
+    // Reset clears primed state and buffered samples.
+    ring.reset()
+    expect(!ring.isPrimed && ring.availableSamples == 0, "reset clears primed and available count")
+
+    // Concurrent SPSC producer/consumer stress test (simulated bursty audio across two queues).
+    let stressRing = LockFreeAudioRing()
+    let group = DispatchGroup()
+    let producerQ = DispatchQueue(label: "test.ring.producer", qos: .userInteractive)
+    let consumerQ = DispatchQueue(label: "test.ring.consumer", qos: .userInteractive)
+    let producerDone = Atomic<Bool>(false)
+    let invalidSampleCount = Atomic<Int>(0)
+    let nonZeroPopped = Atomic<Int>(0)
+
+    group.enter()
+    producerQ.async {
+        var block = [Int16](repeating: 0, count: 480)
+        for iter in 0..<200 {
+            for i in 0..<480 {
+                block[i] = Int16(((iter * 480 + i) % 100) * 200 - 10_000)
+            }
+            block.withUnsafeBufferPointer { stressRing.pushInt16($0.baseAddress!, count: $0.count) }
+            if iter % 5 == 0 { usleep(200) }
+        }
+        producerDone.store(true, ordering: .releasing)
+        group.leave()
+    }
+
+    group.enter()
+    consumerQ.async {
+        var out = [Float](repeating: 0, count: 256 * 2)
+        for _ in 0..<400 {
+            out.withUnsafeMutableBufferPointer { stressRing.popStereoInterleaved(into: $0.baseAddress!, frames: 256) }
+            for i in 0..<256 {
+                let l = out[i * 2], r = out[i * 2 + 1]
+                if !l.isFinite || !r.isFinite || l != r || abs(l) > 1.0001 {
+                    invalidSampleCount.wrappingAdd(1, ordering: .relaxed)
+                }
+                if l != 0 { nonZeroPopped.wrappingAdd(1, ordering: .relaxed) }
+            }
+            if producerDone.load(ordering: .acquiring) && stressRing.availableSamples == 0 { break }
+            usleep(150)
+        }
+        group.leave()
+    }
+
+    expect(group.wait(timeout: .now() + 5) == .success, "SPSC stress test must finish promptly")
+    expect(invalidSampleCount.load(ordering: .acquiring) == 0, "SPSC stress test produced invalid/mismatched samples")
+    expect(nonZeroPopped.load(ordering: .acquiring) > 0, "SPSC stress test must deliver live audio samples")
+}
+
+print("PASS: LC3 48kHz packet CRC/resync, WAVWriter, liblc3 decode, TXSettingsCodec batching, CoreAudio HAL privacy filter, and LockFreeAudioRing SPSC stress test")

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MicProStudioRootView: View {
     @Bindable var store: MicProStore
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView {
@@ -13,11 +12,6 @@ struct MicProStudioRootView: View {
         }
         .navigationSubtitle(windowSubtitle)
         .frame(minWidth: 860, idealWidth: 1080, minHeight: 620, idealHeight: 700)
-        .onChange(of: store.settingsOpenRequestToken) { _, _ in
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate()
-            openSettings()
-        }
         .sheet(isPresented: $store.showConnectTutorialSheet) {
             ConnectMicTutorialSheet(store: store)
         }
@@ -160,6 +154,7 @@ struct MicProStudioRootView: View {
                 Circle()
                     .fill(sidebarDotColor)
                     .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.bluetoothConnected ? "Mic Pro" : (store.usbVolumeName != nil ? "Mic Pro (USB)" : "Disconnected"))
                         .font(.caption.weight(.semibold))
@@ -172,6 +167,8 @@ struct MicProStudioRootView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(store.bluetoothConnected ? "Mic Pro" : (store.usbVolumeName != nil ? "Mic Pro USB" : "Disconnected")), \(sidebarFooterSubtitle)")
         }
         .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 245)
     }
@@ -237,11 +234,13 @@ struct MicProStudioRootView: View {
             Text("\(store.recordings.count)")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
         case .battery where store.bluetoothConnected && store.batteryPercent != nil:
             if let batt = store.batteryPercent {
                 Text("\(batt)%")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
             }
         default:
             EmptyView()

@@ -211,8 +211,9 @@ struct SwiftUIOverviewView: View {
                             ForEach(AudioProfilePreset.all) { preset in
                                 let isActive = store.activeProfileID == preset.id
                                 let isPending = store.pendingProfileID == preset.id
+                                let isDisabled = !canInteractTX || store.pendingProfileID != nil
                                 Group {
-                                    if isActive {
+                                    if isActive && !isDisabled {
                                         Button {
                                             store.applyAudioPreset(preset)
                                         } label: {
@@ -223,13 +224,13 @@ struct SwiftUIOverviewView: View {
                                         Button {
                                             store.applyAudioPreset(preset)
                                         } label: {
-                                            profileLabel(preset: preset, active: false, pending: isPending)
+                                            profileLabel(preset: preset, active: isActive, pending: isPending)
                                         }
                                         .buttonStyle(.bordered)
                                     }
                                 }
                                 .controlSize(.small)
-                                .disabled(!canInteractTX || store.pendingProfileID != nil)
+                                .disabled(isDisabled)
                                 .help(preset.subtitle)
                             }
                         }
@@ -396,7 +397,7 @@ struct SwiftUIOverviewView: View {
                         pulsing: store.lc3Active || store.internalRecording
                     )
                     .scaleEffect(hoveringHero && !reduceMotion ? 1.03 : 1.0)
-                    .animation(.snappy(duration: 0.2), value: hoveringHero)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: hoveringHero)
 
                     if store.einkAutoSyncing {
                         ProgressView()
@@ -409,6 +410,7 @@ struct SwiftUIOverviewView: View {
             .buttonStyle(.plain)
             .onHover { hoveringHero = $0 }
             .help("Open E-Ink Studio to customize your Mic Pro screen")
+            .accessibilityLabel("Open E-Ink Studio")
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .center, spacing: 8) {
@@ -436,8 +438,9 @@ struct SwiftUIOverviewView: View {
                     Circle()
                         .fill(heroStatusColor)
                         .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
                     Text(heroStatusSummary)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(heroStatusTextColor)
                 }
 
@@ -510,9 +513,8 @@ struct SwiftUIOverviewView: View {
                         } label: {
                             Label("Unlock Controls", systemImage: "lock.open.fill")
                         }
-                        .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .disabled(store.port10Active || store.waitingForPowerButton)
+                        .prominentWhenEnabled(!store.port10Active && !store.waitingForPowerButton)
 
                         Button {
                             store.selectedSection = .audio48k
@@ -547,9 +549,8 @@ struct SwiftUIOverviewView: View {
                                 Label(store.handoffSuppressed ? "Return to Mac" : "Connect Bluetooth", systemImage: "bolt.horizontal.circle")
                             }
                         }
-                        .buttonStyle(.borderedProminent)
                         .controlSize(.small)
-                        .disabled(store.busy)
+                        .prominentWhenEnabled(!store.busy)
 
                         if !store.handoffSuppressed {
                             Button {

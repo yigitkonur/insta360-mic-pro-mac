@@ -164,9 +164,8 @@ struct ConnectMicTutorialSheet: View {
                         Text("Try Again")
                     }
                 }
-                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(store.busy)
+                .prominentWhenEnabled(!store.busy)
             }
         }
         .padding(22)
@@ -239,9 +238,8 @@ struct ConnectMicInlineGuide: View {
                         Text("Try Again")
                     }
                 }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(store.busy)
+                .prominentWhenEnabled(!store.busy)
             }
         }
         .padding(10)

@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct SwiftUISettingsView: View {
     @Bindable var store: MicProStore
     @State private var showTechnicalDetails = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canWrite: Bool {
         store.bluetoothConnected && store.primaryControlAvailable && store.port10Authorized && !store.lc3Active
@@ -41,6 +43,7 @@ struct SwiftUISettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
+                        .help("Dismiss error")
                         .accessibilityLabel("Dismiss error")
                     }
                 }
@@ -52,8 +55,9 @@ struct SwiftUISettingsView: View {
                         ForEach(AudioProfilePreset.all) { preset in
                             let isActive = store.activeProfileID == preset.id
                             let isPending = store.pendingProfileID == preset.id
+                            let isDisabled = !canWrite || store.pendingProfileID != nil
                             Group {
-                                if isActive {
+                                if isActive && !isDisabled {
                                     Button {
                                         store.applyAudioPreset(preset)
                                     } label: {
@@ -69,8 +73,17 @@ struct SwiftUISettingsView: View {
                                     .buttonStyle(.bordered)
                                 }
                             }
-                            .disabled(!canWrite || store.pendingProfileID != nil)
+                            .disabled(isDisabled)
                             .help(preset.subtitle)
+                            .accessibilityLabel("\(preset.name) voice profile")
+                            .accessibilityValue(isActive ? "Active" : preset.subtitle)
+                            .accessibilityAddTraits(isActive ? .isSelected : [])
+                            .contextMenu {
+                                Button("Apply \(preset.name) Profile") {
+                                    store.applyAudioPreset(preset)
+                                }
+                                .disabled(isDisabled)
+                            }
                         }
                     }
                     .padding(.vertical, 2)
@@ -90,6 +103,7 @@ struct SwiftUISettingsView: View {
             if let common = store.txCommon {
                 Section("Sound & Noise Canceling") {
                     fieldToggleRow("Mute Microphone", field: "mute", isOn: commonBoolBinding(\.mute, field: "mute"))
+                        .help("Mutes audio output on the Mic Pro transmitter hardware")
 
                     LabeledContent {
                         HStack(spacing: 10) {
@@ -114,10 +128,12 @@ struct SwiftUISettingsView: View {
                             )
                             .labelsHidden()
                             .disabled(!canWrite || store.isFieldPending("gain_db"))
+                            .accessibilityValue("\(common.gainDB) decibels")
                         }
                     } label: {
                         Text("Input Gain")
                     }
+                    .help("Adjust hardware transmitter preamp gain from -12 dB to +12 dB")
 
                     LabeledContent {
                         HStack(spacing: 8) {
@@ -137,6 +153,7 @@ struct SwiftUISettingsView: View {
                     } label: {
                         Text("Noise Canceling")
                     }
+                    .help("Controls onboard NPU AI noise reduction strength")
 
                     if store.isSuperPointingActive {
                         Label("Noise Canceling is managed automatically while Pickup Pattern is set to Directional (Super Pointing).", systemImage: "info.circle")
@@ -162,8 +179,10 @@ struct SwiftUISettingsView: View {
                     } label: {
                         Text("Voice Tone")
                     }
+                    .help("Applies onboard EQ shaping to transmitter voice capture")
 
                     fieldToggleRow("Voice Clarity Boost (Pure Vocals)", field: "pure_vocals", isOn: commonBoolBinding(\.pureVocals, field: "pure_vocals"))
+                        .help("Enhances vocal presence and speech intelligibility on the transmitter")
                 }
             }
 
@@ -240,9 +259,13 @@ struct SwiftUISettingsView: View {
 
                 Section("Buttons, Lights & Haptics") {
                     fieldToggleRow("Status Lights", field: "led", isOn: moreBoolBinding(\.led, field: "led"))
+                        .help("Show or hide the transmitter LED status indicator")
                     fieldToggleRow("Vibration Feedback", field: "vibration", isOn: moreBoolBinding(\.vibration, field: "vibration"))
+                        .help("Vibrate on button presses and hardware setting changes")
                     fieldToggleRow("Lock Physical Buttons", field: "disable_buttons", isOn: moreBoolBinding(\.disableButtons, field: "disable_buttons"))
+                        .help("Prevent accidental button presses while clipped to clothing")
                     fieldToggleRow("Auto Power Off When Idle", field: "auto_power_off", isOn: moreBoolBinding(\.autoPowerOff, field: "auto_power_off"))
+                        .help("Automatically power down the transmitter after extended inactivity")
 
                     LabeledContent {
                         HStack(spacing: 8) {
@@ -320,12 +343,30 @@ struct SwiftUISettingsView: View {
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
+                                .contextMenu {
+                                    if !store.txCommonHex.isEmpty {
+                                        Button("Copy Common Register Hex") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(store.txCommonHex, forType: .string)
+                                            store.setToolbarStatus("Copied Common Register hex")
+                                        }
+                                    }
+                                }
                         }
                         LabeledContent("Extended Register") {
                             Text(store.txMoreHex.isEmpty ? "—" : store.txMoreHex)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
+                                .contextMenu {
+                                    if !store.txMoreHex.isEmpty {
+                                        Button("Copy Extended Register Hex") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(store.txMoreHex, forType: .string)
+                                            store.setToolbarStatus("Copied Extended Register hex")
+                                        }
+                                    }
+                                }
                         }
                     }
                     .padding(.vertical, 4)
@@ -334,6 +375,8 @@ struct SwiftUISettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.inlineCommandError != nil)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.port10Authorized)
         .navigationTitle("Mic Settings")
     }
 
@@ -425,8 +468,7 @@ struct SwiftUISettingsView: View {
                         Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(store.busy)
+                .prominentWhenEnabled(!store.busy)
             }
         }
         .padding(.vertical, 4)

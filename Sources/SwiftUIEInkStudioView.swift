@@ -7,12 +7,30 @@ struct SwiftUIEInkStudioView: View {
     @State private var showUploadConfirm = false
     @State private var showingOnDeviceComparison = false
     @State private var badgeSubMode = 0 // 0 = Badge, 1 = QR
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var displayedPreviewImage: NSImage? {
         if showingOnDeviceComparison, let live = store.deviceVerifiedWallpaper {
             return live
         }
         return store.renderedPreview ?? store.deviceVerifiedWallpaper
+    }
+
+    private var canUploadWallpaper: Bool {
+        !store.busy && store.primaryControlAvailable && store.renderedPNGData != nil
+    }
+
+    private var uploadHelpText: String {
+        if !store.primaryControlAvailable {
+            return "Connect Mic Pro over Bluetooth to upload artwork"
+        }
+        if store.renderedPNGData == nil {
+            return "Render artwork first before uploading to Mic Pro"
+        }
+        if store.busy {
+            return "Wait for the current Mic Pro operation to finish"
+        }
+        return "Back up current display and upload this artwork to Mic Pro"
     }
 
     var body: some View {
@@ -22,7 +40,7 @@ struct SwiftUIEInkStudioView: View {
                 Divider()
                 creationDock
             }
-            .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 390, maxWidth: .infinity, maxHeight: .infinity)
 
             if store.einkInspectorVisible {
                 Divider()
@@ -31,7 +49,7 @@ struct SwiftUIEInkStudioView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.2), value: store.einkInspectorVisible)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.einkInspectorVisible)
         .navigationTitle("E-Ink Studio")
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -60,9 +78,8 @@ struct SwiftUIEInkStudioView: View {
                         Label("Upload to Mic Pro", systemImage: "arrow.up.circle.fill")
                             .labelStyle(.titleAndIcon)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .help("Back up current display and upload this artwork to Mic Pro")
-                    .disabled(store.busy || !store.primaryControlAvailable || store.renderedPNGData == nil)
+                    .prominentWhenEnabled(canUploadWallpaper)
+                    .help(uploadHelpText)
 
                     Button {
                         store.einkInspectorVisible.toggle()
@@ -107,18 +124,10 @@ struct SwiftUIEInkStudioView: View {
                     size: 228,
                     isBlankArtwork: (showingOnDeviceComparison || store.sourceImageName == "Current On-Device Screen") && store.deviceWallpaperIsBlank
                 )
-                .animation(.snappy(duration: 0.22), value: showingOnDeviceComparison)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: showingOnDeviceComparison)
 
                 if store.aiGenerating || store.einkAutoSyncing {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.regular)
-                        Text(store.aiGenerating ? "Generating…" : "Syncing…")
-                            .font(.caption.weight(.medium))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    floatingStatusHUD(label: store.aiGenerating ? "Generating…" : "Syncing…")
                 }
             }
             .dropDestination(for: URL.self) { urls, _ in
@@ -173,43 +182,74 @@ struct SwiftUIEInkStudioView: View {
 
     // MARK: - Bottom Creation Dock (Image Playground Prompt Bar + Mode Switcher)
 
+    private var canGenerateAI: Bool {
+        !store.aiGenerating
+            && store.aiRateLimitCountdown == 0
+            && !store.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var creatorModePicker: some View {
+        Picker("Create Mode", selection: $store.einkCreatorMode) {
+            ForEach(EInkCreatorMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+    }
+
+    private var aiOptionPickers: some View {
+        HStack(spacing: 8) {
+            Picker("Style", selection: $store.aiStyle) {
+                ForEach(EInkAIStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Visual style for AI E-Ink artwork")
+
+            Picker("Model", selection: $store.aiModel) {
+                ForEach(EInkAIModel.allCases) { model in
+                    Text(model.label).tag(model)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Image generation model")
+        }
+    }
+
     private var creationDock: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Picker("Create Mode", selection: $store.einkCreatorMode) {
-                    ForEach(EInkCreatorMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+        VStack(alignment: .leading, spacing: 10) {
+            if store.einkCreatorMode == .aiGenerate {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        creatorModePicker
+                            .fixedSize()
+                        Spacer(minLength: 8)
+                        aiOptionPickers
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        creatorModePicker
+                            .frame(maxWidth: 320, alignment: .leading)
+                        HStack(spacing: 8) {
+                            aiOptionPickers
+                            Spacer(minLength: 0)
+                        }
                     }
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(minWidth: 220, maxWidth: 300)
-
-                Spacer(minLength: 4)
-
-                if store.einkCreatorMode == .aiGenerate {
-                    Picker("Style", selection: $store.aiStyle) {
-                        ForEach(EInkAIStyle.allCases) { style in
-                            Text(style.label).tag(style)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Visual style for AI E-Ink artwork")
-
-                    Picker("Model", selection: $store.aiModel) {
-                        ForEach(EInkAIModel.allCases) { model in
-                            Text(model.label).tag(model)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Image generation model")
+            } else {
+                HStack(spacing: 8) {
+                    creatorModePicker
+                        .frame(maxWidth: 320, alignment: .leading)
+                    Spacer(minLength: 0)
                 }
             }
 
@@ -269,13 +309,12 @@ struct SwiftUIEInkStudioView: View {
                         Label("Generate", systemImage: "sparkles")
                     }
                 }
-                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                .help(store.aiRateLimitCountdown > 0 ? "Free AI generator allows 1 image per minute — ready in \(store.aiRateLimitCountdown)s" : "Generate 6-color E-Ink artwork (⌘↩)")
-                .disabled(
-                    store.aiGenerating
-                        || store.aiRateLimitCountdown > 0
-                        || store.aiPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                .prominentWhenEnabled(canGenerateAI)
+                .help(
+                    store.aiRateLimitCountdown > 0
+                        ? "Free AI generator allows 1 image per minute — ready in \(store.aiRateLimitCountdown)s"
+                        : (canGenerateAI ? "Generate 6-color E-Ink artwork (⌘↩)" : "Enter a prompt first to generate E-Ink artwork")
                 )
             }
 
@@ -317,7 +356,7 @@ struct SwiftUIEInkStudioView: View {
         }
     }
 
-    private var photoQuickBar: some View {
+    private var photoQuickControls: some View {
         HStack(spacing: 10) {
             Button {
                 showingOnDeviceComparison = false
@@ -344,17 +383,29 @@ struct SwiftUIEInkStudioView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .controlSize(.small)
-            .frame(width: 148)
+            .frame(width: 140)
             .onChange(of: store.einkFit) { _, _ in
                 showingOnDeviceComparison = false
                 store.rerenderWallpaper()
             }
+        }
+    }
 
-            Spacer()
+    private var photoQuickBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                photoQuickControls
+                Spacer(minLength: 8)
+                Text("Drop any PNG or JPEG onto the circular preview")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
 
-            Text("Drop any PNG or JPEG onto the circular preview")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                photoQuickControls
+                Spacer(minLength: 0)
+            }
         }
     }
 
@@ -402,18 +453,19 @@ struct SwiftUIEInkStudioView: View {
                 HStack(spacing: 8) {
                     TextField("Headline", text: $store.badgeHeadline, prompt: Text("ON AIR"))
                         .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 160)
+                        .frame(minWidth: 72, maxWidth: 140)
                     TextField("Subline", text: $store.badgeSubline, prompt: Text("LIVE MIC"))
                         .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 160)
+                        .frame(minWidth: 72, maxWidth: 140)
                     badgeSwatchRow(selection: $store.badgeBgIndex)
-                    Spacer()
-                    Button("Apply Badge") {
+                    Spacer(minLength: 4)
+                    Button("Apply") {
                         showingOnDeviceComparison = false
                         store.renderCustomBadge()
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .help("Render custom status badge onto the E-Ink canvas")
                 }
             } else {
                 HStack(spacing: 8) {
@@ -482,11 +534,46 @@ struct SwiftUIEInkStudioView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .help(asset.title)
+                            .contextMenu {
+                                Button("Load onto Canvas") {
+                                    showingOnDeviceComparison = false
+                                    store.loadLibraryAsset(asset)
+                                }
+                                Button("Show in Finder") {
+                                    store.revealInFinder(URL(fileURLWithPath: asset.path))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func floatingStatusHUD(label: String) -> some View {
+        let content = VStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.regular)
+            Text(label)
+                .font(.caption.weight(.medium))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: .rect(cornerRadius: 12))
+        } else {
+            content
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        }
+        #else
+        content
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        #endif
     }
 
     private func badgeSwatchRow(selection: Binding<Int>) -> some View {
@@ -664,7 +751,8 @@ struct SwiftUIEInkInspectorView: View {
     }
 
     private func shortBackupTimestamp(_ raw: String) -> String {
-        if let parsed = ISO8601DateFormatter().date(from: raw) {
+        if let parsed = (try? Date(raw, strategy: .iso8601))
+            ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw)) {
             return parsed.formatted(date: .abbreviated, time: .shortened)
         }
         return String(raw.prefix(16))

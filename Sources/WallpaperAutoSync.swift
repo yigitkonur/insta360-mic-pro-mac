@@ -24,18 +24,20 @@ extension Probe {
         log("Auto-syncing current E-Ink screen (live MD5 \(liveMD5.prefix(8)) != cached \(cachedMD5?.prefix(8) ?? "none"))")
 
         // Give the just-finished Port 10 session ~0.45s to finish closing cleanly.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self = self else { return }
-            guard !self.deviceTransactionBusy, !self.handoffSuppressed, self.primaryControlAvailable, self.peripheral == nil else {
-                self.wallpaperAutoSyncInFlight = false
+        let probeBox = MainThreadWeakBox(self)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let probe = probeBox.value else { return }
+            guard !probe.deviceTransactionBusy, !probe.handoffSuppressed, probe.primaryControlAvailable, probe.peripheral == nil else {
+                probe.wallpaperAutoSyncInFlight = false
                 return
             }
             let freshUsage = PowerMonitor.usage(maxAge: 0)
             if (freshUsage["mic_input_running"] as? Bool) == true {
-                self.wallpaperAutoSyncInFlight = false
+                probe.wallpaperAutoSyncInFlight = false
                 return
             }
-            self.startWallpaperBackup(id: UUID().uuidString)
+            probe.startWallpaperBackup(id: UUID().uuidString)
         }
     }
 }

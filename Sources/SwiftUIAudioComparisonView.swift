@@ -6,8 +6,31 @@ struct SwiftUIAudioComparisonView: View {
     @Bindable var studio: AudioComparisonStudio
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var canRunTest: Bool {
+        store.bluetoothConnected && store.sppPort12Available && store.liblc3Available
+    }
+
+    private var runTestHelpText: String {
+        if !store.bluetoothConnected {
+            return store.usbVolumeName != nil
+                ? "Unplug USB-C and connect Mic Pro over Bluetooth to run a quality test"
+                : "Connect Mic Pro over Bluetooth to run a quality comparison test"
+        }
+        if !store.liblc3Available {
+            return "48 kHz LC3 codec library is missing"
+        }
+        if !store.sppPort12Available {
+            return "Waiting for Mic Pro’s 48 kHz Bluetooth audio channel to become ready"
+        }
+        return "Record comparison takes and measure real frequency response"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !store.bluetoothConnected && !studio.phase.isRunning {
+                offlineBannerCard
+            }
+
             setupCard
 
             if let err = studio.errorMessage {
@@ -33,6 +56,7 @@ struct SwiftUIAudioComparisonView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Dismiss message")
+                    .accessibilityLabel("Dismiss comparison error")
                 }
                 .padding(10)
                 .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
@@ -44,7 +68,7 @@ struct SwiftUIAudioComparisonView: View {
             }
 
             if let trackA = studio.trackA, let trackB = studio.trackB, !studio.phase.isRunning {
-                abPlaybackCard(trackA: trackA, trackB: trackB)
+                ABPlaybackCardView(store: store, studio: studio, trackA: trackA, trackB: trackB)
                 spectrumComparisonCard(trackA: trackA, trackB: trackB)
             }
         }
@@ -140,9 +164,65 @@ struct SwiftUIAudioComparisonView: View {
                             systemImage: "waveform.badge.mic"
                         )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.bluetoothConnected || !store.sppPort12Available || !store.liblc3Available)
+                    .prominentWhenEnabled(canRunTest)
+                    .help(runTestHelpText)
                 }
+            }
+        }
+        .padding(14)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+
+    private var offlineBannerCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: store.usbVolumeName != nil ? "externaldrive.fill.badge.checkmark" : "antenna.radiowaves.left.and.right.slash")
+                .font(.title3)
+                .foregroundStyle(store.usbVolumeName != nil ? Color.teal : Color.secondary)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(
+                    store.usbVolumeName != nil
+                        ? "Plugged in via USB-C"
+                        : (store.handoffSuppressed ? "Microphone Switched to Phone" : "Microphone Disconnected")
+                )
+                .font(.subheadline.weight(.semibold))
+
+                Text(
+                    store.usbVolumeName != nil
+                        ? "Unplug USB-C to connect over Bluetooth and compare 16 kHz vs 48 kHz audio."
+                        : (store.handoffSuppressed
+                            ? "Return Mic Pro to this Mac to record a 16 kHz vs 48 kHz quality comparison."
+                            : "Connect your Mic Pro over Bluetooth to record and compare 16 kHz vs 48 kHz quality.")
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            if store.usbVolumeName == nil {
+                Button {
+                    if store.handoffSuppressed {
+                        store.toggleDeviceHandoff(from: .studio)
+                    } else {
+                        store.toggleBluetoothConnection(from: .studio)
+                    }
+                } label: {
+                    if store.bluetoothConnecting {
+                        HStack(spacing: 5) {
+                            ProgressView().controlSize(.mini)
+                            Text("Connecting…")
+                        }
+                    } else {
+                        Text(store.handoffSuppressed ? "Return to Mac" : "Connect")
+                    }
+                }
+                .prominentWhenEnabled(!store.busy)
+                .help(store.handoffSuppressed ? "Reconnect Mic Pro from your phone to this Mac" : "Connect Mic Pro over Bluetooth")
             }
         }
         .padding(14)
@@ -219,182 +299,6 @@ struct SwiftUIAudioComparisonView: View {
         case .capturingTakeB, .capturingSimultaneous: return .accentColor
         default: return .secondary
         }
-    }
-
-    // MARK: - Instant Synced A/B Playback Card
-
-    private func abPlaybackCard(trackA: AudioTrackAnalysis, trackB: AudioTrackAnalysis) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Button {
-                    studio.abPlayer.togglePlayPause()
-                } label: {
-                    Image(systemName: studio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(Color.accentColor)
-                }
-                .buttonStyle(.plain)
-                .help(studio.isPlaying ? "Pause comparison playback" : "Play synced A/B comparison")
-                .accessibilityLabel(studio.isPlaying ? "Pause" : "Play")
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(studio.activeTrack == .trackB ? trackB.label : trackA.label)
-                        .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 8) {
-                        Text("\(MicStyle.time(studio.playbackTime)) / \(MicStyle.time(studio.playbackDuration))")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .contentTransition(.numericText())
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Text("Switch A ↔ B live while listening")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                Toggle("Match Volume", isOn: Binding(
-                    get: { studio.loudnessMatch },
-                    set: { studio.abPlayer.setLoudnessMatch($0) }
-                ))
-                .toggleStyle(.checkbox)
-                .controlSize(.small)
-                .help("Normalizes playback loudness between Track A and Track B for a fair quality comparison")
-
-                Picker("Active Track", selection: Binding(
-                    get: { studio.activeTrack },
-                    set: { studio.abPlayer.setActiveTrack($0) }
-                )) {
-                    Text("A · \(trackA.badge)").tag(ABTrackSelection.trackA)
-                    Text("B · \(trackB.badge)").tag(ABTrackSelection.trackB)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 248)
-            }
-
-            // Interactive Dual-Track Waveform Scrubber
-            let progress = studio.playbackDuration > 0 ? min(1, max(0, studio.playbackTime / studio.playbackDuration)) : 0
-            GeometryReader { geo in
-                let activeBars = studio.activeTrack == .trackB ? trackB.waveformBars : trackA.waveformBars
-                let accent: Color = studio.activeTrack == .trackB ? .accentColor : .orange
-                ZStack(alignment: .leading) {
-                    Canvas { ctx, size in
-                        let count = max(1, activeBars.count)
-                        let spacing: CGFloat = 2.5
-                        let barW = max(2, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-                        for (idx, val) in activeBars.enumerated() {
-                            let h = max(4, size.height * CGFloat(val) * 0.88)
-                            let x = CGFloat(idx) * (barW + spacing)
-                            let y = (size.height - h) / 2
-                            let played = Double(idx) / Double(count) <= progress
-                            ctx.fill(
-                                Path(roundedRect: CGRect(x: x, y: y, width: barW, height: h), cornerRadius: barW / 2),
-                                with: .color(played ? accent : Color.secondary.opacity(0.28))
-                            )
-                        }
-                    }
-
-                    Rectangle()
-                        .fill(accent)
-                        .frame(width: 2, height: geo.size.height)
-                        .offset(x: max(0, min(geo.size.width - 2, geo.size.width * progress)))
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let frac = max(0, min(1, value.location.x / max(1, geo.size.width)))
-                            studio.abPlayer.seek(to: frac)
-                        }
-                )
-            }
-            .frame(height: 44)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-
-            // Side-by-side metric comparison cards
-            HStack(spacing: 10) {
-                trackMetricTile(track: trackA, tag: "A", accent: .orange, selected: studio.activeTrack == .trackA) {
-                    studio.abPlayer.setActiveTrack(.trackA)
-                }
-                trackMetricTile(track: trackB, tag: "B", accent: .accentColor, selected: studio.activeTrack == .trackB) {
-                    studio.abPlayer.setActiveTrack(.trackB)
-                }
-            }
-        }
-        .padding(14)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
-        )
-    }
-
-    private func trackMetricTile(track: AudioTrackAnalysis, tag: String, accent: Color, selected: Bool, onSelect: @escaping () -> Void) -> some View {
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("\(tag) · \(track.label)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(selected ? accent : .primary)
-                        .lineLimit(1)
-                    Spacer()
-                    Text("\(track.sampleRateHz / 1000) kHz")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accent.opacity(selected ? 0.18 : 0.10), in: Capsule())
-                        .foregroundStyle(accent)
-                }
-
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Bandwidth")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f kHz", track.effectiveBandwidthKHz))
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("High-Freq Air")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text("\(track.airClarityPercent)%")
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Loudness")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f dB", track.rmsDB))
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        store.revealInFinder(track.url)
-                    } label: {
-                        Image(systemName: "folder")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Show WAV clip in Finder")
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? accent.opacity(0.08) : Color(nsColor: .textBackgroundColor).opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(selected ? accent.opacity(0.6) : Color(nsColor: .separatorColor).opacity(0.35), lineWidth: selected ? 1.5 : 1)
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - vDSP FFT Frequency Spectrum Overlay (0–24 kHz)
@@ -489,5 +393,240 @@ struct SwiftUIAudioComparisonView: View {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
         )
+    }
+}
+
+// MARK: - Isolated A/B Playback Card (Prevents 16 Hz Playback Ticks from Redrawing the FFT Spectrum)
+
+private struct ABPlaybackCardView: View {
+    let store: MicProStore
+    @Bindable var studio: AudioComparisonStudio
+    let trackA: AudioTrackAnalysis
+    let trackB: AudioTrackAnalysis
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    studio.abPlayer.togglePlayPause()
+                } label: {
+                    Image(systemName: studio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help(studio.isPlaying ? "Pause comparison playback" : "Play synced A/B comparison")
+                .accessibilityLabel(studio.isPlaying ? "Pause comparison" : "Play comparison")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(studio.activeTrack == .trackB ? trackB.label : trackA.label)
+                        .font(.subheadline.weight(.semibold))
+                    HStack(spacing: 8) {
+                        Text("\(MicStyle.time(studio.playbackTime)) / \(MicStyle.time(studio.playbackDuration))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.numericText())
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Text("Switch A ↔ B live while listening")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                Toggle("Match Volume", isOn: Binding(
+                    get: { studio.loudnessMatch },
+                    set: { studio.abPlayer.setLoudnessMatch($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Normalizes playback loudness between Track A and Track B for a fair quality comparison")
+
+                Picker("Active Track", selection: Binding(
+                    get: { studio.activeTrack },
+                    set: { studio.abPlayer.setActiveTrack($0) }
+                )) {
+                    Text("A · \(trackA.badge)").tag(ABTrackSelection.trackA)
+                    Text("B · \(trackB.badge)").tag(ABTrackSelection.trackB)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 248)
+            }
+
+            // Interactive Dual-Track Waveform Scrubber
+            let progress = studio.playbackDuration > 0 ? min(1, max(0, studio.playbackTime / studio.playbackDuration)) : 0
+            GeometryReader { geo in
+                let activeBars = studio.activeTrack == .trackB ? trackB.waveformBars : trackA.waveformBars
+                let accent: Color = studio.activeTrack == .trackB ? .accentColor : .orange
+                ZStack(alignment: .leading) {
+                    Canvas { ctx, size in
+                        let count = max(1, activeBars.count)
+                        let spacing: CGFloat = 2.5
+                        let barW = max(2, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+                        for (idx, val) in activeBars.enumerated() {
+                            let h = max(4, size.height * CGFloat(val) * 0.88)
+                            let x = CGFloat(idx) * (barW + spacing)
+                            let y = (size.height - h) / 2
+                            let played = Double(idx) / Double(count) <= progress
+                            ctx.fill(
+                                Path(roundedRect: CGRect(x: x, y: y, width: barW, height: h), cornerRadius: barW / 2),
+                                with: .color(played ? accent : Color.secondary.opacity(0.28))
+                            )
+                        }
+                    }
+
+                    Rectangle()
+                        .fill(accent)
+                        .frame(width: 2, height: geo.size.height)
+                        .offset(x: max(0, min(geo.size.width - 2, geo.size.width * progress)))
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let frac = max(0, min(1, value.location.x / max(1, geo.size.width)))
+                            studio.abPlayer.seek(to: frac)
+                        }
+                )
+            }
+            .frame(height: 44)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Comparison playback waveform")
+            .accessibilityValue("\(MicStyle.time(studio.playbackTime)) of \(MicStyle.time(studio.playbackDuration))")
+
+            // Side-by-side metric comparison cards (no nested Buttons)
+            HStack(spacing: 10) {
+                TrackMetricTileView(
+                    track: trackA,
+                    tag: "A",
+                    accent: .orange,
+                    selected: studio.activeTrack == .trackA,
+                    onSelect: { studio.abPlayer.setActiveTrack(.trackA) },
+                    onReveal: { store.revealInFinder(trackA.url) },
+                    onCopyPath: {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(trackA.url.path, forType: .string)
+                        store.setToolbarStatus("Copied Track A clip path")
+                    }
+                )
+                TrackMetricTileView(
+                    track: trackB,
+                    tag: "B",
+                    accent: .accentColor,
+                    selected: studio.activeTrack == .trackB,
+                    onSelect: { studio.abPlayer.setActiveTrack(.trackB) },
+                    onReveal: { store.revealInFinder(trackB.url) },
+                    onCopyPath: {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(trackB.url.path, forType: .string)
+                        store.setToolbarStatus("Copied Track B clip path")
+                    }
+                )
+            }
+        }
+        .padding(14)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
+        )
+    }
+}
+
+private struct TrackMetricTileView: View {
+    let track: AudioTrackAnalysis
+    let tag: String
+    let accent: Color
+    let selected: Bool
+    let onSelect: () -> Void
+    let onReveal: () -> Void
+    let onCopyPath: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("\(tag) · \(track.label)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selected ? accent : .primary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("\(track.sampleRateHz / 1000) kHz")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(accent.opacity(selected ? 0.18 : 0.10), in: Capsule())
+                            .foregroundStyle(accent)
+                    }
+
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Bandwidth")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(String(format: "%.1f kHz", track.effectiveBandwidthKHz))
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("High-Freq Air")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text("\(track.airClarityPercent)%")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Loudness")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(String(format: "%.1f dB", track.rmsDB))
+                                .font(.caption.monospacedDigit().weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Select Track \(tag), \(track.label), \(track.sampleRateHz / 1000) kilohertz")
+
+            Button(action: onReveal) {
+                Image(systemName: "folder")
+                    .font(.caption)
+                    .padding(4)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Show WAV clip in Finder")
+            .accessibilityLabel("Show Track \(tag) WAV clip in Finder")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            selected
+                ? accent.opacity(0.08)
+                : (isHovering ? Color.primary.opacity(0.04) : Color(nsColor: .textBackgroundColor).opacity(0.4)),
+            in: RoundedRectangle(cornerRadius: 9)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(selected ? accent.opacity(0.6) : Color(nsColor: .separatorColor).opacity(0.35), lineWidth: selected ? 1.5 : 1)
+        )
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Listen to Track \(tag)", action: onSelect)
+            Button("Show WAV in Finder", action: onReveal)
+            Divider()
+            Button("Copy File Path", action: onCopyPath)
+        }
     }
 }

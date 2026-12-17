@@ -1,0 +1,343 @@
+import Foundation
+import os
+import SwiftUI
+
+extension MicProStore {
+    // MARK: - Surface-Scoped Active-Mic Conflict Shield (Mic Guard)
+
+    func requestGuardedAction(_ action: GuardedMicAction, from surface: AlertSurface) {
+        let usage = PowerMonitor.usage(maxAge: 0)
+        activeMicClients = (usage["active_input_client_names"] as? [String]) ?? []
+        isMicActiveInOtherApp = (usage["mic_input_running"] as? Bool) == true
+
+        if isMicActiveInOtherApp {
+            pendingGuardedAction = ScopedGuardedAction(action: action, surface: surface)
+            return
+        }
+        executeGuardedAction(action)
+    }
+
+    func confirmPendingGuardedAction() {
+        guard let scoped = pendingGuardedAction else { return }
+        pendingGuardedAction = nil
+        executeGuardedAction(scoped.action)
+    }
+
+    func cancelPendingGuardedAction() {
+        pendingGuardedAction = nil
+    }
+
+    private func executeGuardedAction(_ action: GuardedMicAction) {
+        switch action {
+        case .enableVirtualMic:
+            enableVirtualMicUnchecked(manualPin: true)
+        case .startLC3Monitor:
+            startLC3MonitorUnchecked()
+        case .startLC3Recording:
+            startLC3RecordingUnchecked()
+        case .disconnectBluetooth:
+            probe?.toggleBluetooth()
+        case .handoffToPhone:
+            probe?.toggleDeviceOwnership()
+        }
+    }
+
+    // MARK: - Hardware Actions
+
+    func triggerVibrate() {
+        if isSuperPointingActive {
+            inlineCommandError = "Vibration test is unavailable in Super Pointing mode. Switch Pickup Mode or use Flash Lights."
+            return
+        }
+        clearInlineCommandError()
+        probe?.vibrateAndReconnect()
+        setToolbarStatus("Sending vibration cue…", autoDismissSeconds: 6)
+    }
+
+    func triggerBlink() {
+        clearInlineCommandError()
+        probe?.startAgentBlink(id: UUID().uuidString, duration: strobeHoldSeconds, cycles: strobeCycles)
+        setToolbarStatus("Flashing status lights (\(strobeCycles)×)…", autoDismissSeconds: 6)
+    }
+
+    func toggleBluetoothConnection(from surface: AlertSurface = .studio) {
+        if bluetoothConnected {
+            requestGuardedAction(.disconnectBluetooth, from: surface)
+        } else {
+            lastConnectSurface = surface
+            bluetoothConnecting = true
+            probe?.toggleBluetooth()
+        }
+    }
+
+    func openConnectTutorial(from surface: AlertSurface = .studio) {
+        lastConnectSurface = surface
+        connectTutorialReason = hasPairedBluetoothDevice ? .unreachable : .notPaired
+        if surface == .menuBar {
+            animateIfAllowed(.snappy(duration: 0.22)) {
+                showMenuBarConnectGuide = true
+            }
+        } else {
+            showConnectTutorialSheet = true
+        }
+    }
+
+    func dismissConnectTutorial() {
+        showConnectTutorialSheet = false
+        animateIfAllowed(.snappy(duration: 0.2)) {
+            showMenuBarConnectGuide = false
+        }
+    }
+
+    func openBluetoothSettings() {
+        probe?.openBluetoothSettings()
+    }
+
+    func toggleDeviceHandoff(from surface: AlertSurface = .studio) {
+        if !handoffSuppressed {
+            requestGuardedAction(.handoffToPhone, from: surface)
+        } else {
+            lastConnectSurface = surface
+            probe?.toggleDeviceOwnership()
+        }
+    }
+
+    func refreshAllStatus() {
+        probe?.refreshPowerStatus()
+        syncFromProbe()
+        setToolbarStatus("Refreshing device status…", autoDismissSeconds: 2.0)
+    }
+
+    func resetBluetoothConnection() {
+        probe?.resetBluetoothLink()
+        setToolbarStatus("Refreshing Bluetooth connection…", autoDismissSeconds: 4.5)
+        syncFromProbe()
+    }
+
+    // MARK: - Port 10 Auth & Confirmed-State Serial DeviceCommandLane
+
+    func startPort10Authorize() {
+        guard let probe = probe else { return }
+        clearInlineCommandError()
+        if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
+        wireBackendCallbacks()
+        probe.port10Session?.startAuthorize(id: nil, timeout: 90)
+    }
+
+    func cancelPort10() {
+        pendingFields.removeAll()
+        pendingProfileID = nil
+        unlockStartedAt = nil
+        probe?.userCommandLaneBusy = false
+        probe?.port10Session?.cancel()
+    }
+
+    func refreshTXSettings() {
+        guard let probe = probe else { return }
+        if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
+        wireBackendCallbacks()
+        probe.port10Session?.startSettingsGet(id: nil)
+    }
+
+    /// Serializes a single whole-group write (1..N fields in the same group) through `DeviceCommandLane`.
+    private func executeGroupBatchOnLane(
+        group: TXSettingsCodec.Group,
+        changes: [(String, String)]
+    ) async -> CommandWriteOutcome {
+        guard let probe = probe else {
+            return CommandWriteOutcome(ok: false, error: "not_connected", afterDescription: nil)
+        }
+        let lane = probe.commandLane
+        probe.userCommandLaneBusy = true
+        defer {
+            Task { @MainActor [weak probe] in
+                guard let probe else { return }
+                let stillBusy = await probe.commandLane.isBusy
+                probe.userCommandLaneBusy = stillBusy
+            }
+        }
+        do {
+            let store = self
+            return try await lane.enqueue {
+                await MainActor.run {
+                    store.wireBackendCallbacks()
+                }
+                // Wait cleanly if a background telemetry poll is finishing its RFCOMM close (up to 3s).
+                for _ in 0..<60 {
+                    let isClear = await MainActor.run { () -> Bool in
+                        guard let p = store.probe else { return true }
+                        return p.port10Session?.active != true && p.recordingReader?.busy != true && !p.deviceTransactionBusy
+                    }
+                    if isClear { break }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+
+                return await withCheckedContinuation { (continuation: CheckedContinuation<CommandWriteOutcome, Never>) in
+                    let resumed = OSAllocatedUnfairLock(initialState: false)
+                    let finishOnce: @Sendable (CommandWriteOutcome) -> Void = { outcome in
+                        let shouldResume = resumed.withLock { already -> Bool in
+                            if already { return false }
+                            already = true
+                            return true
+                        }
+                        if shouldResume {
+                            continuation.resume(returning: outcome)
+                        }
+                    }
+                    Task { @MainActor in
+                        guard let probe = store.probe else {
+                            finishOnce(CommandWriteOutcome(ok: false, error: "not_connected", afterDescription: nil))
+                            return
+                        }
+                        if probe.port10Session == nil {
+                            probe.port10Session = Port10DirectSession(probe: probe)
+                            store.wireBackendCallbacks()
+                        }
+                        guard let p10 = probe.port10Session else {
+                            finishOnce(CommandWriteOutcome(ok: false, error: "port10_unavailable", afterDescription: nil))
+                            return
+                        }
+                        p10.startSettingsSetBatch(id: nil, group: group, changes: changes) { reply in
+                            let ok = (reply["ok"] as? Bool) == true
+                            let err = reply["error"] as? String
+                            let after = reply["after"].map { "\($0)" }
+                            finishOnce(CommandWriteOutcome(ok: ok, error: err, afterDescription: after))
+                        }
+                    }
+                }
+            }
+        } catch {
+            return CommandWriteOutcome(ok: false, error: error.localizedDescription, afterDescription: nil)
+        }
+    }
+
+    func setTXSetting(group: TXSettingsCodec.Group, field: String, value: String) {
+        guard let probe = probe else { return }
+        if probe.lc3Session?.active == true {
+            inlineCommandError = "Stop HD Live Monitor before changing microphone settings."
+            setToolbarStatus("Stop HD Live Monitor first")
+            return
+        }
+        clearInlineCommandError()
+        pendingFields.insert(field)
+        lastSettingFeedback = "Updating…"
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.executeGroupBatchOnLane(group: group, changes: [(field, value)])
+            self.pendingFields.remove(field)
+            self.syncFromProbe()
+
+            if outcome.ok {
+                self.lastSettingFeedback = "Saved"
+                self.setToolbarStatus("Updated \(Self.friendlyFieldName(field))", autoDismissSeconds: 2.2)
+            } else if outcome.error != "cancelled_by_user" {
+                self.lastSettingFeedback = "Update failed"
+                self.inlineCommandError = Self.friendlyWriteError(outcome.error)
+                self.retryLastFailedCommand = { [weak self] in
+                    self?.setTXSetting(group: group, field: field, value: value)
+                }
+            }
+        }
+    }
+
+    func applyAudioPreset(_ preset: AudioProfilePreset) {
+        guard port10Authorized else {
+            inlineCommandError = "Unlock controls once with the side Power button before switching sound profiles."
+            return
+        }
+        if probe?.lc3Session?.active == true {
+            inlineCommandError = "Stop HD Live Monitor before switching sound profiles."
+            return
+        }
+
+        let commonDiff = preset.commonTargets.filter { field, target in
+            txCommon?.valueString(for: field) != target
+        }
+        let moreDiff = preset.moreTargets.filter { field, target in
+            txMore?.valueString(for: field) != target
+        }
+
+        if commonDiff.isEmpty && moreDiff.isEmpty {
+            setToolbarStatus("\(preset.name) is already active", autoDismissSeconds: 2.0)
+            return
+        }
+
+        clearInlineCommandError()
+        pendingProfileID = preset.id
+        let tracked = commonDiff.map(\.0) + moreDiff.map(\.0)
+        pendingFields.formUnion(tracked)
+        lastSettingFeedback = "Applying \(preset.name)…"
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var firstFailure: CommandWriteOutcome?
+
+            if !commonDiff.isEmpty {
+                let res = await self.executeGroupBatchOnLane(group: .txCommon, changes: commonDiff)
+                if !res.ok { firstFailure = res }
+            }
+            if firstFailure == nil, !moreDiff.isEmpty {
+                if !commonDiff.isEmpty {
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                }
+                let res = await self.executeGroupBatchOnLane(group: .txMore, changes: moreDiff)
+                if !res.ok { firstFailure = res }
+            }
+
+            for f in tracked { self.pendingFields.remove(f) }
+            if self.pendingProfileID == preset.id { self.pendingProfileID = nil }
+            self.syncFromProbe()
+
+            if let failure = firstFailure, failure.error != "cancelled_by_user" {
+                self.lastSettingFeedback = "Profile incomplete"
+                self.inlineCommandError = Self.friendlyWriteError(failure.error)
+                self.retryLastFailedCommand = { [weak self] in
+                    self?.applyAudioPreset(preset)
+                }
+            } else if firstFailure == nil {
+                self.lastSettingFeedback = "\(preset.name) active"
+                self.setToolbarStatus("Applied \(preset.name) profile", autoDismissSeconds: 2.8)
+            }
+        }
+    }
+
+    private static func friendlyFieldName(_ field: String) -> String {
+        switch field {
+        case "mute": return "Mute"
+        case "recording": return "On-Device Recording"
+        case "gain_db": return "Mic Gain"
+        case "noise_reduction": return "Noise Canceling"
+        case "pure_vocals": return "Pure Vocals"
+        case "tone": return "Voice Tone"
+        case "low_cut": return "Low-Cut Filter"
+        case "auto_gain": return "Auto Gain"
+        case "sound_direction": return "Pickup Pattern"
+        case "bit_32_float": return "32-Bit Float"
+        case "internal_record_stereo": return "Stereo Backup"
+        case "loop_recording": return "Loop Recording"
+        case "record_file_type": return "Backup Format"
+        case "power_button": return "Power Button"
+        case "disable_buttons": return "Lock Buttons"
+        case "vibration": return "Haptic Feedback"
+        case "led": return "Status Lights"
+        case "auto_power_off": return "Auto Power-Off"
+        default: return field.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    private static func friendlyWriteError(_ code: String?) -> String {
+        switch code {
+        case "needs_physical_authorization":
+            return "Press the side Power button on Mic Pro once to unlock controls."
+        case "port10_control_unavailable":
+            return "Mic Pro Bluetooth control link is not connected."
+        case "handed_off; return-to-mac required":
+            return "Mic Pro is currently assigned to your phone. Switch it back to Mac first."
+        case "busy":
+            return "Mic Pro is finishing another Bluetooth task. Try again."
+        default:
+            return "Mic Pro didn't confirm that change."
+        }
+    }
+}

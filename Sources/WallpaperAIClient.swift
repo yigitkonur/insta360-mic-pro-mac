@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-enum EInkAIStyle: String, CaseIterable, Identifiable {
+enum EInkAIStyle: String, CaseIterable, Identifiable, Sendable {
     case boldIcon = "bold_icon"
     case minimalBadge = "minimal_badge"
     case retroPoster = "retro_poster"
@@ -19,7 +19,7 @@ enum EInkAIStyle: String, CaseIterable, Identifiable {
     }
 }
 
-enum EInkAIModel: String, CaseIterable, Identifiable {
+enum EInkAIModel: String, CaseIterable, Identifiable, Sendable {
     case flare = "gpt-image-2.6-flare"
     case sunburst = "gpt-image-2.6-sunburst"
 
@@ -33,7 +33,7 @@ enum EInkAIModel: String, CaseIterable, Identifiable {
     }
 }
 
-enum EInkAIError: LocalizedError {
+enum EInkAIError: LocalizedError, Sendable {
     case missingEndpoint
     case emptyPrompt
     case rateLimited(retryAfterSeconds: Int, message: String)
@@ -80,6 +80,18 @@ enum WallpaperAIClient {
         return saved.isEmpty ? defaultEndpoint : saved
     }
 
+    static func validatedEndpointURL(_ endpoint: String) -> URL? {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
     static func generate(
         endpoint: String,
         prompt: String,
@@ -87,8 +99,7 @@ enum WallpaperAIClient {
         model: EInkAIModel,
         transparentBackground: Bool = true
     ) async throws -> EInkAIGenerationResult {
-        let trimmedEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedEndpoint.isEmpty, let baseURL = URL(string: trimmedEndpoint) else {
+        guard let baseURL = validatedEndpointURL(endpoint) else {
             throw EInkAIError.missingEndpoint
         }
         let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)

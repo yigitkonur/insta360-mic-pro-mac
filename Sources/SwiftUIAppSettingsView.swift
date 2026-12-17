@@ -2,30 +2,59 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+private enum SettingsTab: Hashable {
+    case general
+    case quickAccess
+    case aiArtwork
+    case diagnostics
+
+    var preferredHeight: CGFloat {
+        switch self {
+        case .general: return 610
+        case .quickAccess: return 316
+        case .aiArtwork: return 396
+        case .diagnostics: return 512
+        }
+    }
+}
+
 struct MicProAppSettingsView: View {
     @Bindable var store: MicProStore
     @AppStorage("showMenuBarBattery") private var showMenuBarBattery = true
+    @State private var selectedTab: SettingsTab = .general
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchAtLoginError: String?
+    @State private var lastPersistedAIWorkerURL = ""
 
     var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") {
+        TabView(selection: $selectedTab) {
+            Tab("General", systemImage: "gearshape", value: SettingsTab.general) {
                 generalTab
             }
 
-            Tab("AI Artwork", systemImage: "wand.and.stars") {
+            Tab("Quick Access", systemImage: "command", value: SettingsTab.quickAccess) {
+                quickAccessTab
+            }
+
+            Tab("AI Artwork", systemImage: "wand.and.stars", value: SettingsTab.aiArtwork) {
                 aiArtworkTab
             }
 
-            Tab("Diagnostics", systemImage: "stethoscope") {
+            Tab("Diagnostics", systemImage: "stethoscope", value: SettingsTab.diagnostics) {
                 diagnosticsTab
             }
         }
-        .frame(width: 540, height: 438)
+        .frame(width: 560, height: selectedTab.preferredHeight)
         .onAppear {
             launchAtLogin = SMAppService.mainApp.status == .enabled
+            lastPersistedAIWorkerURL = store.aiWorkerURL
             store.refreshLogTail()
+        }
+        .onDisappear {
+            if store.aiWorkerURL != lastPersistedAIWorkerURL {
+                store.saveAIWorkerURL()
+                lastPersistedAIWorkerURL = store.aiWorkerURL
+            }
         }
     }
 
@@ -134,7 +163,14 @@ struct MicProAppSettingsView: View {
                     .buttonStyle(.link)
                 }
             }
+        }
+        .formStyle(.grouped)
+    }
 
+    // MARK: - Shortcuts & Screen-Edge Dock
+
+    private var quickAccessTab: some View {
+        Form {
             Section("Keyboard Shortcut") {
                 Picker("Open Mic Pro Powerpack", selection: Binding(
                     get: { store.panelShortcutSelection },
@@ -179,25 +215,44 @@ struct MicProAppSettingsView: View {
         Form {
             Section("AI E-Ink Artwork Service") {
                 TextField("Service URL", text: $store.aiWorkerURL, prompt: Text(WallpaperAIClient.defaultEndpoint))
-                    .onSubmit { store.saveAIWorkerURL() }
-                    .onChange(of: store.aiWorkerURL) { _, _ in store.saveAIWorkerURL() }
+                    .onSubmit {
+                        store.saveAIWorkerURL()
+                        lastPersistedAIWorkerURL = store.aiWorkerURL
+                    }
+                    .task(id: store.aiWorkerURL) {
+                        guard store.aiWorkerURL != lastPersistedAIWorkerURL else { return }
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard !Task.isCancelled else { return }
+                        store.saveAIWorkerURL()
+                        lastPersistedAIWorkerURL = store.aiWorkerURL
+                    }
+
+                let trimmedEndpoint = store.aiWorkerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                let isDefaultEndpoint = trimmedEndpoint.isEmpty || trimmedEndpoint == WallpaperAIClient.defaultEndpoint
+                let isValidCustom = !isDefaultEndpoint && WallpaperAIClient.validatedEndpointURL(trimmedEndpoint) != nil
 
                 HStack {
-                    Label(
-                        store.aiWorkerURL.trimmingCharacters(in: .whitespacesAndNewlines) == WallpaperAIClient.defaultEndpoint
-                            ? "Using built-in Mic Pro AI artwork service"
-                            : "Using custom artwork endpoint",
-                        systemImage: "checkmark.seal.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    if isDefaultEndpoint {
+                        Label("Using built-in Mic Pro AI artwork service", systemImage: "checkmark.seal.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if isValidCustom {
+                        Label("Using custom artwork endpoint", systemImage: "checkmark.seal.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Label("Enter a valid http:// or https:// endpoint URL", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
 
                     Spacer()
 
-                    if store.aiWorkerURL.trimmingCharacters(in: .whitespacesAndNewlines) != WallpaperAIClient.defaultEndpoint {
+                    if trimmedEndpoint != WallpaperAIClient.defaultEndpoint {
                         Button("Reset to Default") {
                             store.aiWorkerURL = WallpaperAIClient.defaultEndpoint
                             store.saveAIWorkerURL()
+                            lastPersistedAIWorkerURL = store.aiWorkerURL
                         }
                         .controlSize(.small)
                     }
@@ -291,18 +346,23 @@ struct MicProAppSettingsView: View {
                     }
                     .controlSize(.small)
 
+                    Button("Reveal File") {
+                        store.revealInFinder(URL(fileURLWithPath: projectRoot + "/logs/probe.log"))
+                    }
+                    .controlSize(.small)
+
                     Spacer()
                 }
 
                 ScrollView {
                     Text(store.recentLogLines.isEmpty ? "No log output yet." : store.recentLogLines)
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .padding(8)
                 }
-                .frame(height: 118)
+                .frame(height: 210)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
             }
         }

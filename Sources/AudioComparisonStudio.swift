@@ -4,10 +4,11 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 import Observation
+import Synchronization
 
 // MARK: - Comparison Data Models
 
-enum AudioComparisonMode: String, CaseIterable, Identifiable {
+enum AudioComparisonMode: String, CaseIterable, Identifiable, Sendable {
     case micPro16kVs48k = "16k_vs_48k"
     case dualMicSimultaneous = "dual_mic"
 
@@ -28,7 +29,7 @@ enum AudioComparisonMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum ComparisonPhase: Equatable {
+enum ComparisonPhase: Equatable, Sendable {
     case idle
     case capturingTakeA(progress: Double, label: String)
     case switchingToB(message: String)
@@ -45,13 +46,13 @@ enum ComparisonPhase: Equatable {
     }
 }
 
-enum ABTrackSelection: String, CaseIterable, Identifiable {
+enum ABTrackSelection: String, CaseIterable, Identifiable, Sendable {
     case trackA = "A"
     case trackB = "B"
     var id: String { rawValue }
 }
 
-struct AudioTrackAnalysis: Equatable {
+struct AudioTrackAnalysis: Equatable, Sendable {
     let url: URL
     let label: String
     let badge: String
@@ -232,7 +233,11 @@ enum AudioSpectrumAnalyzer {
 
 // MARK: - Raw CoreAudio IOProc Input Recorder (Reliable for 16 kHz BT HFP & Built-in Mics)
 
-private final class CoreAudioInputRecorder {
+/// Threading model:
+/// - `start`, `cancel`, `stopAndComplete`, `watchTimer`, `firstAudioAt`, `finished` run on the main thread.
+/// - `handleInputBufferList` runs on CoreAudio's real-time IO thread (reads immutable `streamASBD` after start).
+/// - `outputFile`, `monoFormat`, `capturedSamples` are owned exclusively by `fileQueue`.
+private final class CoreAudioInputRecorder: @unchecked Sendable {
     private var deviceID: AudioDeviceID = kAudioObjectUnknown
     private var ioProcID: AudioDeviceIOProcID?
     private var outputFile: AVAudioFile?
@@ -242,19 +247,27 @@ private final class CoreAudioInputRecorder {
     private var targetDuration: TimeInterval = 5.0
     private var createdAt = Date()
     private var firstAudioAt: Date?
+    private let hasReceivedAudio = Atomic<Bool>(false)
     private var capturedSamples: Int = 0
-    private var onProgress: ((Double) -> Void)?
-    private var onFinished: ((Result<URL, Error>) -> Void)?
+    private var onProgress: (@Sendable (Double) -> Void)?
+    private var onFinished: (@Sendable (Result<URL, Error>) -> Void)?
     private var finished = false
     private let fileQueue = DispatchQueue(label: "com.yigitkonur.micpro.compare-input-write", qos: .userInitiated)
     private var recordedURL: URL?
+
+    deinit {
+        if let proc = ioProcID, deviceID != kAudioObjectUnknown {
+            _ = AudioDeviceStop(deviceID, proc)
+            _ = AudioDeviceDestroyIOProcID(deviceID, proc)
+        }
+    }
 
     func start(
         deviceID: AudioDeviceID,
         durationSeconds: TimeInterval,
         outputURL: URL,
-        onProgress: @escaping (Double) -> Void,
-        onFinished: @escaping (Result<URL, Error>) -> Void
+        onProgress: @escaping @Sendable (Double) -> Void,
+        onFinished: @escaping @Sendable (Result<URL, Error>) -> Void
     ) {
         self.deviceID = deviceID
         self.targetDuration = durationSeconds
@@ -264,6 +277,7 @@ private final class CoreAudioInputRecorder {
         self.finished = false
         self.createdAt = Date()
         self.firstAudioAt = nil
+        self.hasReceivedAudio.store(false, ordering: .releasing)
         self.capturedSamples = 0
 
         // Query true native input ASBD directly from CoreAudio HAL (no AVAudioEngine tap fragility!)
@@ -351,6 +365,9 @@ private final class CoreAudioInputRecorder {
         let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
             guard let self, !self.finished else { return }
             let now = Date()
+            if self.firstAudioAt == nil && self.hasReceivedAudio.load(ordering: .acquiring) {
+                self.firstAudioAt = now
+            }
             if let audioStart = self.firstAudioAt {
                 let elapsed = now.timeIntervalSince(audioStart)
                 let p = min(1.0, max(0.0, elapsed / self.targetDuration))
@@ -362,7 +379,7 @@ private final class CoreAudioInputRecorder {
                 // Bluetooth HFP eSCO can take ~1-2s to spin up before first audio block arrives.
                 let waitElapsed = now.timeIntervalSince(self.createdAt)
                 if waitElapsed >= 4.5 {
-                    self.cancel()
+                    self.teardownIOAndFile()
                     self.finish(.failure(AudioRoutingError(message: "Comparison microphone delivered no audio. Check Microphone permission in System Settings.")))
                 }
             }
@@ -424,27 +441,26 @@ private final class CoreAudioInputRecorder {
         }
 
         guard !mono.isEmpty else { return }
+        let samples = mono
         fileQueue.async { [weak self] in
             guard let self, let file = self.outputFile, let fmt = self.monoFormat else { return }
-            guard let pcm = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(mono.count)),
+            guard let pcm = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count)),
                   let dst = pcm.floatChannelData?[0] else { return }
-            pcm.frameLength = AVAudioFrameCount(mono.count)
-            mono.withUnsafeBufferPointer { src in
+            pcm.frameLength = AVAudioFrameCount(samples.count)
+            samples.withUnsafeBufferPointer { src in
                 if let base = src.baseAddress {
-                    memcpy(dst, base, mono.count * MemoryLayout<Float>.size)
+                    memcpy(dst, base, samples.count * MemoryLayout<Float>.size)
                 }
             }
             try? file.write(from: pcm)
-            self.capturedSamples += mono.count
-            if self.firstAudioAt == nil {
-                DispatchQueue.main.async { [weak self] in
-                    if self?.firstAudioAt == nil { self?.firstAudioAt = Date() }
-                }
+            self.capturedSamples += samples.count
+            if !self.hasReceivedAudio.load(ordering: .relaxed) {
+                self.hasReceivedAudio.store(true, ordering: .releasing)
             }
         }
     }
 
-    func cancel() {
+    private func teardownIOAndFile() {
         watchTimer?.invalidate()
         watchTimer = nil
         if let proc = ioProcID, deviceID != kAudioObjectUnknown {
@@ -456,6 +472,10 @@ private final class CoreAudioInputRecorder {
         fileQueue.sync {
             outputFile = nil
         }
+    }
+
+    func cancel() {
+        teardownIOAndFile()
         finished = true
     }
 
@@ -487,7 +507,7 @@ private final class CoreAudioInputRecorder {
         watchTimer = nil
         let cb = onFinished
         onFinished = nil
-        DispatchQueue.main.async {
+        Task { @MainActor in
             cb?(result)
         }
     }
@@ -495,6 +515,7 @@ private final class CoreAudioInputRecorder {
 
 // MARK: - Synced Dual-Track A/B Audio Player
 
+@MainActor
 final class DualABAudioPlayer: NSObject, AVAudioPlayerDelegate {
     private var playerA: AVAudioPlayer?
     private var playerB: AVAudioPlayer?
@@ -509,7 +530,7 @@ final class DualABAudioPlayer: NSObject, AVAudioPlayerDelegate {
     private var gainA: Float = 1.0
     private var gainB: Float = 1.0
 
-    var onStateChange: (() -> Void)?
+    var onStateChange: (@MainActor () -> Void)?
 
     func load(trackA: AudioTrackAnalysis, trackB: AudioTrackAnalysis) {
         stop()
@@ -624,16 +645,18 @@ final class DualABAudioPlayer: NSObject, AVAudioPlayerDelegate {
     private func startTimer() {
         stopTimer()
         let t = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
-            guard let self, let pA = self.playerA else { return }
-            self.currentTime = pA.currentTime
-            if self.currentTime >= self.duration && self.duration > 0 {
-                self.playerA?.pause()
-                self.playerB?.pause()
-                self.isPlaying = false
-                self.currentTime = 0
-                self.stopTimer()
+            MainActor.assumeIsolated {
+                guard let self, let pA = self.playerA else { return }
+                self.currentTime = pA.currentTime
+                if self.currentTime >= self.duration && self.duration > 0 {
+                    self.playerA?.pause()
+                    self.playerB?.pause()
+                    self.isPlaying = false
+                    self.currentTime = 0
+                    self.stopTimer()
+                }
+                self.onStateChange?()
             }
-            self.onStateChange?()
         }
         timer = t
         RunLoop.main.add(t, forMode: .common)
@@ -644,13 +667,20 @@ final class DualABAudioPlayer: NSObject, AVAudioPlayerDelegate {
         timer = nil
     }
 
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        playerA?.pause()
-        playerB?.pause()
-        isPlaying = false
-        currentTime = 0
-        stopTimer()
-        onStateChange?()
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let finishedID = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let matchesA = self.playerA.map(ObjectIdentifier.init) == finishedID
+            let matchesB = self.playerB.map(ObjectIdentifier.init) == finishedID
+            guard matchesA || matchesB else { return }
+            self.playerA?.pause()
+            self.playerB?.pause()
+            self.isPlaying = false
+            self.currentTime = 0
+            self.stopTimer()
+            self.onStateChange?()
+        }
     }
 }
 
@@ -678,25 +708,24 @@ final class AudioComparisonStudio {
 
     private var inputRecorder: CoreAudioInputRecorder?
     private var lc3WatcherTimer: Timer?
-    private var dualCaptureWriter: WAVWriter?
-    private var dualCaptureSamples = 0
     private var pendingTrackAURL: URL?
     private var pendingTrackBURL: URL?
     private var pendingTrackALabel = ""
     private var pendingTrackABadge = ""
+    private var comparisonGeneration: UInt64 = 0
+    private var dualMicADone = false
+    private var dualMicAError: String?
 
     static let samplePromptSentence = "“Sizzling studio sibilance and crisp consonants shine in 48 kilohertz wireless audio.”"
 
     init() {
         abPlayer.onStateChange = { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.isPlaying = self.abPlayer.isPlaying
-                self.activeTrack = self.abPlayer.activeTrack
-                self.loudnessMatch = self.abPlayer.loudnessMatch
-                self.playbackTime = self.abPlayer.currentTime
-                self.playbackDuration = self.abPlayer.duration
-            }
+            guard let self else { return }
+            if self.isPlaying != self.abPlayer.isPlaying { self.isPlaying = self.abPlayer.isPlaying }
+            if self.activeTrack != self.abPlayer.activeTrack { self.activeTrack = self.abPlayer.activeTrack }
+            if self.loudnessMatch != self.abPlayer.loudnessMatch { self.loudnessMatch = self.abPlayer.loudnessMatch }
+            if self.playbackTime != self.abPlayer.currentTime { self.playbackTime = self.abPlayer.currentTime }
+            if self.playbackDuration != self.abPlayer.duration { self.playbackDuration = self.abPlayer.duration }
         }
     }
 
@@ -761,31 +790,35 @@ final class AudioComparisonStudio {
         let urlB = dir.appendingPathComponent("compare-B-\(stamp).wav")
         pendingTrackAURL = urlA
         pendingTrackBURL = urlB
+        comparisonGeneration &+= 1
+        let gen = comparisonGeneration
 
         switch mode {
         case .micPro16kVs48k:
-            startSequential16kVs48k(store: store, urlA: urlA, urlB: urlB)
+            startSequential16kVs48k(store: store, urlA: urlA, urlB: urlB, generation: gen)
         case .dualMicSimultaneous:
-            startSimultaneousDualMic(store: store, urlA: urlA, urlB: urlB)
+            startSimultaneousDualMic(store: store, urlA: urlA, urlB: urlB, generation: gen)
         }
     }
 
     func cancel(store: MicProStore) {
+        comparisonGeneration &+= 1
         inputRecorder?.cancel()
         inputRecorder = nil
         lc3WatcherTimer?.invalidate()
         lc3WatcherTimer = nil
+        dualMicADone = false
+        dualMicAError = nil
         store.probe?.lc3Session?.comparisonSampleSink = nil
         if store.probe?.lc3Session?.active == true {
             store.probe?.lc3Session?.stop()
         }
-        dualCaptureWriter = nil
         phase = trackA != nil && trackB != nil ? .ready : .idle
     }
 
     // MARK: - Mode 1: Guided Sequential 16 kHz Classic Bluetooth -> 48 kHz Hi-Fi
 
-    private func startSequential16kVs48k(store: MicProStore, urlA: URL, urlB: URL) {
+    private func startSequential16kVs48k(store: MicProStore, urlA: URL, urlB: URL, generation: UInt64) {
         store.refreshAudioDevices()
         guard let legacyDev = store.inputDevices.first(where: {
             $0.name.contains(DeviceConfig.serialSuffix) && $0.uid != CoreAudioVirtualMic.deviceUID
@@ -807,12 +840,13 @@ final class AudioComparisonStudio {
             outputURL: urlA,
             onProgress: { [weak self] p in
                 Task { @MainActor in
-                    self?.phase = .capturingTakeA(progress: p, label: "Step 1/2 · Recording Standard 16 kHz Bluetooth…")
+                    guard let self, self.comparisonGeneration == generation else { return }
+                    self.phase = .capturingTakeA(progress: p, label: "Step 1/2 · Recording Standard 16 kHz Bluetooth…")
                 }
             },
             onFinished: { [weak self, weak store] result in
                 Task { @MainActor in
-                    guard let self, let store else { return }
+                    guard let self, let store, self.comparisonGeneration == generation else { return }
                     self.inputRecorder = nil
                     switch result {
                     case .failure(let err):
@@ -823,25 +857,26 @@ final class AudioComparisonStudio {
                         // Wait cleanly with a live countdown so Mic Pro DSP releases HFP before opening Port 12.
                         for sec in stride(from: 3, through: 1, by: -1) {
                             self.phase = .switchingToB(message: "Releasing 16 kHz Bluetooth before 48 kHz take (\(sec)s)…")
-                            try? await Task.sleep(nanoseconds: 950_000_000)
-                            guard case .switchingToB = self.phase else { return }
+                            try? await Task.sleep(for: .milliseconds(950))
+                            guard self.comparisonGeneration == generation else { return }
                         }
                         // Wait up to 1.5s extra if CoreAudio still reports legacy mic running.
                         let extraDeadline = Date().addingTimeInterval(1.5)
                         while Date() < extraDeadline {
                             let u = PowerMonitor.usage(maxAge: 0)
                             if (u["mic_input_running"] as? Bool) != true { break }
-                            try? await Task.sleep(nanoseconds: 250_000_000)
-                            guard case .switchingToB = self.phase else { return }
+                            try? await Task.sleep(for: .milliseconds(250))
+                            guard self.comparisonGeneration == generation else { return }
                         }
-                        self.captureLC3TakeB(store: store, urlB: urlB, duration: dur, retryRemaining: 1)
+                        self.captureLC3TakeB(store: store, urlB: urlB, duration: dur, generation: generation, retryRemaining: 1)
                     }
                 }
             }
         )
     }
 
-    private func captureLC3TakeB(store: MicProStore, urlB: URL, duration: TimeInterval, retryRemaining: Int = 1) {
+    private func captureLC3TakeB(store: MicProStore, urlB: URL, duration: TimeInterval, generation: UInt64, retryRemaining: Int = 1) {
+        guard comparisonGeneration == generation else { return }
         guard let probe = store.probe else { return }
         if probe.lc3Session == nil { probe.lc3Session = LC3AudioSession(probe: probe) }
         store.wireBackendCallbacks()
@@ -852,8 +887,11 @@ final class AudioComparisonStudio {
 
         lc3WatcherTimer?.invalidate()
         let watcher = Timer(timeInterval: 0.08, repeats: true) { [weak self, weak store] t in
-            Task { @MainActor in
-                guard let self, let store, let session = store.probe?.lc3Session else { t.invalidate(); return }
+            MainActor.assumeIsolated {
+                guard let self, let store, self.comparisonGeneration == generation, let session = store.probe?.lc3Session else {
+                    t.invalidate()
+                    return
+                }
                 if session.active {
                     let p = min(1.0, max(0.0, session.elapsedSeconds / duration))
                     self.phase = .capturingTakeB(progress: p, label: "Step 2/2 · Recording 48 kHz Hi-Fi Wireless…")
@@ -863,20 +901,24 @@ final class AudioComparisonStudio {
                     if let err = session.lastError {
                         if retryRemaining > 0 {
                             self.phase = .switchingToB(message: "Waiting for Mic Pro 48 kHz stream to wake…")
-                            try? await Task.sleep(nanoseconds: 1_500_000_000)
-                            guard case .switchingToB = self.phase else { return }
-                            self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, retryRemaining: retryRemaining - 1)
+                            Task { @MainActor [weak self, weak store] in
+                                try? await Task.sleep(for: .milliseconds(1500))
+                                guard let self, let store, self.comparisonGeneration == generation else { return }
+                                self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, generation: generation, retryRemaining: retryRemaining - 1)
+                            }
                         } else {
                             self.errorMessage = err
                             self.phase = .idle
                         }
                     } else if FileManager.default.fileExists(atPath: urlB.path) {
-                        self.finalizeComparison(store: store)
+                        self.finalizeComparison(store: store, generation: generation)
                     } else if retryRemaining > 0 {
                         self.phase = .switchingToB(message: "Retrying 48 kHz capture…")
-                        try? await Task.sleep(nanoseconds: 1_500_000_000)
-                        guard case .switchingToB = self.phase else { return }
-                        self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, retryRemaining: retryRemaining - 1)
+                        Task { @MainActor [weak self, weak store] in
+                            try? await Task.sleep(for: .milliseconds(1500))
+                            guard let self, let store, self.comparisonGeneration == generation else { return }
+                            self.captureLC3TakeB(store: store, urlB: urlB, duration: duration, generation: generation, retryRemaining: retryRemaining - 1)
+                        }
                     } else {
                         self.errorMessage = "48 kHz clip did not receive audio frames. Make sure no other app is holding the legacy microphone."
                         self.phase = .idle
@@ -890,7 +932,7 @@ final class AudioComparisonStudio {
 
     // MARK: - Mode 2: Simultaneous Dual-Mic Capture (Comparison Mic + Mic Pro 48 kHz LC3)
 
-    private func startSimultaneousDualMic(store: MicProStore, urlA: URL, urlB: URL) {
+    private func startSimultaneousDualMic(store: MicProStore, urlA: URL, urlB: URL, generation: UInt64) {
         store.refreshAudioDevices()
         ensureDefaultComparisonMic(from: store.inputDevices)
         guard let compDev = store.inputDevices.first(where: { $0.uid == comparisonMicUID }) else {
@@ -905,13 +947,13 @@ final class AudioComparisonStudio {
         pendingTrackALabel = compDev.name
         pendingTrackABadge = "Comparison Mic"
         let dur = TimeInterval(clipSeconds)
+        dualMicADone = false
+        dualMicAError = nil
         phase = .capturingSimultaneous(progress: 0)
 
         // Start Mic Pro 48 kHz LC3 recording AND comparison mic CoreAudio capture simultaneously!
         session.startRecord(id: nil, seconds: dur, outPath: urlB.path, monitor: false, outputDeviceID: nil)
 
-        var micADone = false
-        var micAError: String?
         let rec = CoreAudioInputRecorder()
         inputRecorder = rec
         rec.start(
@@ -920,16 +962,17 @@ final class AudioComparisonStudio {
             outputURL: urlA,
             onProgress: { [weak self] p in
                 Task { @MainActor in
-                    self?.phase = .capturingSimultaneous(progress: p)
+                    guard let self, self.comparisonGeneration == generation else { return }
+                    self.phase = .capturingSimultaneous(progress: p)
                 }
             },
             onFinished: { [weak self] result in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.comparisonGeneration == generation else { return }
                     self.inputRecorder = nil
-                    micADone = true
+                    self.dualMicADone = true
                     if case .failure(let err) = result {
-                        micAError = err.localizedDescription
+                        self.dualMicAError = err.localizedDescription
                     }
                 }
             }
@@ -937,17 +980,20 @@ final class AudioComparisonStudio {
 
         lc3WatcherTimer?.invalidate()
         let watcher = Timer(timeInterval: 0.08, repeats: true) { [weak self, weak store] t in
-            Task { @MainActor in
-                guard let self, let store, let session = store.probe?.lc3Session else { t.invalidate(); return }
-                if !session.active && micADone {
+            MainActor.assumeIsolated {
+                guard let self, let store, self.comparisonGeneration == generation, let session = store.probe?.lc3Session else {
+                    t.invalidate()
+                    return
+                }
+                if !session.active && self.dualMicADone {
                     t.invalidate()
                     self.lc3WatcherTimer = nil
-                    if let err = micAError ?? session.lastError {
+                    if let err = self.dualMicAError ?? session.lastError {
                         self.errorMessage = err
                         self.phase = .idle
                     } else if FileManager.default.fileExists(atPath: urlA.path),
                               FileManager.default.fileExists(atPath: urlB.path) {
-                        self.finalizeComparison(store: store)
+                        self.finalizeComparison(store: store, generation: generation)
                     } else {
                         self.errorMessage = "Could not finish simultaneous capture on both microphones."
                         self.phase = .idle
@@ -961,7 +1007,8 @@ final class AudioComparisonStudio {
 
     // MARK: - Spectral & Waveform Analysis
 
-    private func finalizeComparison(store: MicProStore) {
+    private func finalizeComparison(store: MicProStore, generation: UInt64) {
+        guard comparisonGeneration == generation else { return }
         guard let urlA = pendingTrackAURL, let urlB = pendingTrackBURL else {
             phase = .idle
             return
@@ -970,22 +1017,23 @@ final class AudioComparisonStudio {
         let badgeA = pendingTrackABadge
         phase = .analyzing
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak store] in
-            let resA = AudioSpectrumAnalyzer.analyze(url: urlA, label: labelA, badge: badgeA)
-            let resB = AudioSpectrumAnalyzer.analyze(url: urlB, label: "Insta360 Mic Pro · 48 kHz Hi-Fi", badge: "48 kHz Hi-Fi")
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let a = resA, let b = resB {
-                    self.trackA = a
-                    self.trackB = b
-                    self.abPlayer.load(trackA: a, trackB: b)
-                    self.abPlayer.setActiveTrack(.trackB)
-                    self.phase = .ready
-                    store?.setToolbarStatus("Quality comparison ready — toggle A / B during playback", autoDismissSeconds: 4.0)
-                } else {
-                    self.errorMessage = "Could not analyze captured audio clips. Check microphone volume and try again."
-                    self.phase = .idle
-                }
+        Task { @MainActor [weak self, weak store] in
+            let (resA, resB) = await Task.detached(priority: .userInitiated) {
+                let a = AudioSpectrumAnalyzer.analyze(url: urlA, label: labelA, badge: badgeA)
+                let b = AudioSpectrumAnalyzer.analyze(url: urlB, label: "Insta360 Mic Pro · 48 kHz Hi-Fi", badge: "48 kHz Hi-Fi")
+                return (a, b)
+            }.value
+            guard let self, self.comparisonGeneration == generation else { return }
+            if let a = resA, let b = resB {
+                self.trackA = a
+                self.trackB = b
+                self.abPlayer.load(trackA: a, trackB: b)
+                self.abPlayer.setActiveTrack(.trackB)
+                self.phase = .ready
+                store?.setToolbarStatus("Quality comparison ready — toggle A / B during playback", autoDismissSeconds: 4.0)
+            } else {
+                self.errorMessage = "Could not analyze captured audio clips. Check microphone volume and try again."
+                self.phase = .idle
             }
         }
     }

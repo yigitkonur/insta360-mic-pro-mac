@@ -1,6 +1,15 @@
 import Foundation
 import IOBluetooth
 
+private struct AgentPanelSnapshot: Sendable {
+    let visible: Bool
+    let pinned: Bool
+    let shortcut: String
+    let shortcutError: String?
+    let tab: Int
+    let section: String
+}
+
 final class PulseWorkflow {
     enum Stage { case connecting, pulse, returning }
     let id: String
@@ -35,17 +44,24 @@ extension Probe {
                 "control_ready": !handoffSuppressed && authorized && moreSettings != nil, "battery_percent": batteryLevel as Any? ?? NSNull(),
                 "battery_is_cached": batteryIsCached, "settings_restored": pulseWorkflow?.restored as Any? ?? NSNull()]
         result["edge_dock"] = ["enabled":edgeDock?.enabled == true,"revealed":edgeDock?.revealed == true,"always_visible":edgeDock?.always == true,"compact":edgeDock?.compact == true,"position_fraction":edgeDock?.position ?? 0.6]
-        let panelSnapshot: [String: Any] = MainActor.assumeIsolated {
-            [
-                "visible": studioWindowVisible,
-                "pinned": UserDefaults.standard.bool(forKey: "sidebarPinned"),
-                "shortcut": panelShortcut?.label ?? "Not Registered",
-                "shortcut_error": panelShortcut?.error as Any? ?? NSNull(),
-                "tab": studioStore.selectedSection.legacyTabIndex,
-                "section": studioStore.selectedSection.rawValue,
-            ]
+        let snap: AgentPanelSnapshot = MainActor.assumeIsolated {
+            AgentPanelSnapshot(
+                visible: studioWindowVisible,
+                pinned: UserDefaults.standard.bool(forKey: "sidebarPinned"),
+                shortcut: panelShortcut?.label ?? "Not Registered",
+                shortcutError: panelShortcut?.error,
+                tab: studioStore.selectedSection.legacyTabIndex,
+                section: studioStore.selectedSection.rawValue
+            )
         }
-        result["panel"] = panelSnapshot
+        result["panel"] = [
+            "visible": snap.visible,
+            "pinned": snap.pinned,
+            "shortcut": snap.shortcut,
+            "shortcut_error": snap.shortcutError as Any? ?? NSNull(),
+            "tab": snap.tab,
+            "section": snap.section,
+        ]
         result["handoff_phase"] = handoffState.phase.rawValue
         result["app_connections_suppressed"] = handoffSuppressed
         result["handoff_status"] = handoffDescription
@@ -61,14 +77,14 @@ extension Probe {
         result["recording_transfer"] = recordingTransferSnapshot() as Any? ?? NSNull()
         result["led_ready"] = primaryControlAvailable
         result["haptic_ready"] = !handoffSuppressed && (primaryControlAvailable || (authorized && moreSettings?[9] == 1))
-        result["battery_read_at"] = batteryReadAt.map { ISO8601DateFormatter().string(from:$0) } as Any? ?? NSNull()
+        result["battery_read_at"] = batteryReadAt.map { $0.formatted(.iso8601) } as Any? ?? NSNull()
         result["charging"] = currentCharging as Any? ?? NSNull()
         result["charging_status"] = chargingLabel
         result["power_connected"] = currentBatteryPower.map { $0.info.powerType == 1 } as Any? ?? NSNull()
-        result["charging_read_at"] = currentBatteryPower.map { ISO8601DateFormatter().string(from:$0.at) } as Any? ?? NSNull()
+        result["charging_read_at"] = currentBatteryPower.map { $0.at.formatted(.iso8601) } as Any? ?? NSNull()
         result["battery_source"] = batterySource as Any? ?? NSNull()
         result["internal_recording"] = currentRecording.map { $0 as Any } ?? NSNull()
-        result["internal_recording_read_at"] = lastInternalRecordingAt.map { ISO8601DateFormatter().string(from: $0) as Any } ?? NSNull()
+        result["internal_recording_read_at"] = lastInternalRecordingAt.map { $0.formatted(.iso8601) as Any } ?? NSNull()
         result["internal_recording_is_stale"] = currentRecording == nil
         if lc3Session == nil { lc3Session = LC3AudioSession(probe: self) }
         result["lc3_48khz"] = lc3Session?.statusSnapshot() ?? ["active": false, "liblc3_available": DynamicLC3Decoder.availableLibraryPath != nil]
@@ -185,7 +201,10 @@ extension Probe {
                                 "error": workflow.error as Any? ?? (ok ? NSNull() : "Restoration not fully confirmed")])
         log(ok ? "PASS: Auto-vibrate workflow complete; noise reduction and audio input restored." : "Auto-vibrate workflow incomplete; check log.")
         pulseWorkflow = nil; refreshBatteryDisplay()
-        summaryLabel.stringValue = audioReady ? "Audio Restored · Ready to Vibrate Again" : "Audio restoration failed; check connection"
+        let statusText = audioReady ? "Audio Restored · Ready to Vibrate Again" : "Audio restoration failed; check connection"
+        MainActor.assumeIsolated {
+            summaryLabel?.stringValue = statusText
+        }
     }
     func samplePowerState() {
         guard Date().timeIntervalSince(lastPowerSampleAt) >= 60 else { return }
