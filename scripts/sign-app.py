@@ -17,6 +17,9 @@ target = Path(sys.argv[1]) if len(sys.argv) > 1 else root / 'build/Mic Pro Power
 dylib = target / 'Contents/Frameworks/liblc3.dylib'
 if dylib.exists():
     subprocess.run(['/usr/bin/codesign','--force','--sign',fingerprint,'--keychain',str(keychain),'--timestamp=none',str(dylib)], check=True)
+driver = target / 'Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver'
+if driver.exists():
+    subprocess.run(['/usr/bin/codesign','--force','--sign',fingerprint,'--keychain',str(keychain),'--timestamp=none',str(driver)], check=True)
 helper = target / 'Contents/MacOS/MicProBatteryReader'
 if helper.exists():
     helper_id = 'com.yigitkonur.mic-pro-powerpack.battery'

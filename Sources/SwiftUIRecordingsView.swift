@@ -102,37 +102,44 @@ struct SwiftUIRecordingsView: View {
             } else {
                 Table(of: RecordingRow.self, selection: $selectedID, sortOrder: $sortOrder) {
                     TableColumn("Recording", value: \.name) { row in
-                        Label(row.name, systemImage: row.isTranscodedWAV ? "waveform" : "doc.text")
+                        Label(row.humanTitle, systemImage: row.isTranscodedWAV ? "waveform" : "doc.text")
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.tail)
+                            .help(row.name)
                     }
-                    .width(min: 220, ideal: 310)
+                    .width(min: 200, ideal: 260)
 
                     TableColumn("Recorded", value: \.fileTime) { row in
                         Text(row.recordedDateText)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .width(min: 132, ideal: 154, max: 185)
+                    .width(min: 120, ideal: 146, max: 175)
 
                     TableColumn("Duration", value: \.durationSeconds) { row in
                         Text(row.durationText)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .width(min: 66, ideal: 80, max: 100)
+                    .width(min: 60, ideal: 74, max: 96)
 
-                    TableColumn("Transfer", value: \.sourceKind) { row in
-                        Text(row.transferLabel)
-                            .font(.caption.monospaced())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(
-                                (row.isTranscodedWAV ? Color.blue : Color.teal).opacity(0.14),
-                                in: Capsule()
-                            )
+                    TableColumn("Size", value: \.sizeBytes) { row in
+                        Text(row.sizeText)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     }
-                    .width(min: 86, ideal: 96, max: 112)
+                    .width(min: 64, ideal: 76, max: 96)
+
+                    TableColumn("Format", value: \.sourceKind) { row in
+                        Text(row.shortFormatTag)
+                            .font(.caption2.monospaced().weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(.quaternary, in: Capsule())
+                            .help(row.isTranscodedWAV ? "Transferred wirelessly as OGG (original stays on Mic Pro)" : "Native OGG recording")
+                    }
+                    .width(min: 66, ideal: 78, max: 96)
                 } rows: {
                     ForEach(filteredRecordings) { row in
                         TableRow(row)
@@ -141,8 +148,21 @@ struct SwiftUIRecordingsView: View {
                                     store.downloadRecording(row)
                                 }
                                 .disabled(store.recordingTransferActive)
+
+                                Button("Copy Original Filename") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(row.name, forType: .string)
+                                    store.setToolbarStatus("Copied \(row.name)")
+                                }
                             }
                     }
+                }
+                .onKeyPress(.return) {
+                    if let row = selectedRow, !store.recordingTransferActive {
+                        store.downloadRecording(row)
+                        return .handled
+                    }
+                    return .ignored
                 }
             }
 
@@ -163,16 +183,28 @@ struct SwiftUIRecordingsView: View {
                 .help("Scan Mic Pro recordings over Bluetooth")
                 .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
 
-                Button {
-                    if let row = selectedRow {
-                        store.downloadRecording(row)
+                Group {
+                    if selectedRow != nil && !store.recordingTransferActive {
+                        Button {
+                            if let row = selectedRow {
+                                store.downloadRecording(row)
+                            }
+                        } label: {
+                            Label("Export", systemImage: "square.and.arrow.down")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button {
+                        } label: {
+                            Label("Export", systemImage: "square.and.arrow.down")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(true)
                     }
-                } label: {
-                    Label("Export via Bluetooth", systemImage: "square.and.arrow.down")
                 }
-                .buttonStyle(.borderedProminent)
-                .help("Wirelessly export selected recording over Bluetooth (original stays on Mic Pro)")
-                .disabled(selectedRow == nil || store.recordingTransferActive)
+                .help(selectedRow == nil ? "Select a recording first to export over Bluetooth" : "Wirelessly export selected recording over Bluetooth (original stays on Mic Pro)")
             }
         }
         .onAppear {
@@ -191,7 +223,9 @@ struct SwiftUIRecordingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.recordingsSummary)
+                    Text(selectedRow == nil && !store.recordings.isEmpty && !store.recordingTransferActive
+                         ? "\(store.recordings.count) recordings · Select any row and press Return or Export"
+                         : store.recordingsSummary)
                         .font(.caption.weight(.semibold))
                     if !store.recordingsStatus.isEmpty {
                         Text(store.recordingsStatus)

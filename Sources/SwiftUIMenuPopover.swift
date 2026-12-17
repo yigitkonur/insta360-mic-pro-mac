@@ -126,7 +126,10 @@ struct MicProMenuBarView: View {
                 preview: store.deviceVerifiedWallpaper,
                 connected: store.bluetoothConnected || store.usbVolumeName != nil,
                 recording: store.internalRecording,
-                size: 48
+                size: 48,
+                isBlankArtwork: store.deviceWallpaperIsBlank,
+                ringAccent: statusDotColor,
+                pulsing: store.lc3Active || store.internalRecording
             )
 
             VStack(alignment: .leading, spacing: 3) {
@@ -471,52 +474,113 @@ struct MicProMenuBarView: View {
         }
     }
 
-    // MARK: - HD Live Monitor Row
+    // MARK: - 48 kHz Hi-Fi Virtual Microphone Row
 
     private var hdMonitorRow: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(store.lc3Active ? Color.accentColor : Color.primary.opacity(0.08))
-                    .frame(width: 28, height: 28)
-                Image(systemName: store.lc3Active ? "waveform" : "headphones")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(store.lc3Active ? .white : .primary)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("HD Live Monitor")
-                    .font(.caption.weight(.semibold))
-                Text(
-                    store.lc3Active
-                        ? (store.lc3Packets > 0 ? String(format: "48 kHz live · %.0f dB", store.lc3RMSDB) : "Connecting…")
-                        : (store.isMicActiveInOtherApp ? "Active in \(store.activeMicClientSummary)" : "48 kHz headphone preview")
-                )
-                .font(.caption2)
-                .foregroundStyle(store.lc3Active ? Color.accentColor : Color.secondary)
-                .lineLimit(1)
-            }
-
-            Spacer()
-
-            if store.lc3Active {
-                Button("Stop") {
-                    store.stopLC3Session()
+        VStack(alignment: .leading, spacing: 6) {
+            if store.isMicActiveInOtherApp && !store.lc3Active {
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.badge.exclamationmark")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(store.activeMicClientSummary) on 16 kHz BT")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                        Text(store.isUsingBluetoothHeadphones ? "Switch to 48 kHz to protect AirPods" : "Switch to 48 kHz Hi-Fi mic")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button(store.driverState.isUsable ? "Use 48 kHz" : "Install") {
+                        store.switchLegacyAppToHiFi()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .controlSize(.mini)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.small)
-            } else {
-                Button("Listen") {
-                    store.startLC3Monitor(from: .menuBar)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!store.liblc3Available || !store.sppPort12Available)
+                .padding(8)
+                .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 8))
             }
+
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(store.lc3Active ? (store.virtualMicClientRunning ? Color.green : Color.accentColor) : Color.primary.opacity(0.08))
+                        .frame(width: 28, height: 28)
+                    Image(systemName: store.lc3Active ? "waveform" : (store.driverState.isUsable ? "mic.and.signal.meter" : "arrow.down.circle"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(store.lc3Active ? .white : .primary)
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text("48 kHz Hi-Fi Mic")
+                            .font(.caption.weight(.semibold))
+                        if store.virtualMicPowerMode == .fastTalkInstant && store.driverState.isUsable {
+                            Text("INSTANT")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    Text(popoverHiFiSubtitle)
+                        .font(.caption2)
+                        .foregroundStyle(store.lc3Active ? (store.virtualMicClientRunning ? Color.green : Color.accentColor) : Color.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if !store.driverState.isUsable {
+                    Button(store.virtualMicInstalling ? "Installing…" : "Install") {
+                        store.installVirtualMicDriver()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(store.virtualMicInstalling)
+                } else if store.lc3Active {
+                    Button("Pause") {
+                        store.disableVirtualMic()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                } else {
+                    Button("Wake") {
+                        store.enableVirtualMic(from: .menuBar, manualPin: true)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!store.liblc3Available || !store.sppPort12Available)
+                }
+            }
+            .padding(8)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         }
-        .padding(8)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var popoverHiFiSubtitle: String {
+        if !store.driverState.isUsable {
+            return "One-click driver for glitch-free 48 kHz"
+        }
+        if store.lc3Active && store.virtualMicActive {
+            if store.virtualMicClientRunning {
+                return "Live in \(store.virtualMicClientsSummary)"
+            }
+            if store.virtualMicWarmSecondsRemaining > 0 {
+                return "Warm · \(store.virtualMicWarmSecondsRemaining)s standby"
+            }
+            return store.lc3Packets > 0 ? String(format: "Warm 48 kHz · %.0f dB", store.lc3RMSDB) : "Connecting 48 kHz…"
+        }
+        if store.lc3Active {
+            return store.lc3Packets > 0 ? String(format: "Live Monitor · %.0f dB", store.lc3RMSDB) : "Connecting…"
+        }
+        return store.selectedInputUID == CoreAudioVirtualMic.deviceUID
+            ? "Mac Default Input · Smart Ready"
+            : "Ready on demand"
     }
 
     // MARK: - Whole-Row Native Disclosure Sections

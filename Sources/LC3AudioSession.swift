@@ -5,20 +5,29 @@ import CoreAudio
 import IOBluetooth
 
 /// Live RFCOMM Port 12 (SPP 0x1101) 48 kHz LC3 HD audio session.
-/// Decodes FC EF FD F1 frames via liblc3, optionally records to 48 kHz WAV and/or plays live to a chosen CoreAudio output.
+/// Decodes FC EF FD F1 frames on a dedicated high-priority audio queue (never on the main thread),
+/// feeds the CoreAudio HAL Virtual Microphone lock-free without touching AirPods Max,
+/// and optionally monitors to headphones (via pull-based AVAudioSourceNode) and/or records 48 kHz WAV.
 final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
-    enum Mode: String { case idle, recording, monitoring }
+    enum Mode: String { case idle, virtualMic, recording, monitoring }
 
     weak var probe: Probe?
     private(set) var mode: Mode = .idle
     private var channel: IOBluetoothRFCOMMChannel?
+
+    // Real-time decode & sink state (owned exclusively by decodeQueue while active)
+    private let decodeQueue = DispatchQueue(label: "com.yigitkonur.micpro.lc3-decode", qos: .userInteractive)
     private var parser = LC3PacketStream()
     private var decoder: DynamicLC3Decoder?
     private var wavWriter: WAVWriter?
+    private var monitorRing: LockFreeAudioRing?
     private var audioEngine: AVAudioEngine?
-    private var playerNode: AVAudioPlayerNode?
-    private var playbackFormat: AVAudioFormat?
+    private var sourceNode: AVAudioSourceNode?
     private var timer: Timer?
+
+    // Optional sinks invoked directly on decodeQueue for minimal latency
+    var virtualMicSink: ((UnsafePointer<Int16>, Int) -> Void)?
+    var comparisonSampleSink: (([Int16]) -> Void)?
 
     private(set) var requestID: String?
     private(set) var startedAt: Date?
@@ -46,9 +55,22 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private var busyWaitTimer: Timer?
     private var busyWaitStartedAt: Date?
     private var lastPacketAt: Date?
-    private var lastNotifyAt: Date = .distantPast
+    private var lastNotifyUptime: TimeInterval = 0
     private var configChangeObserver: NSObjectProtocol?
     private var engineRestartInFlight = false
+    private var sessionGeneration: UInt64 = 0
+
+    // Decode-queue local accumulators synced to main at ~18 Hz
+    private var dqPackets = 0
+    private var dqFrames = 0
+    private var dqCrcErrors = 0
+    private var dqDecodeErrors = 0
+    private var dqSumSqTotal: Double = 0
+    private var dqSampleTotal = 0
+    private var dqPeakOverallDB: Double = -120.0
+    private var dqLevelHistory: [Double] = Array(repeating: 0, count: 48)
+    private var dqActive = false
+    private var dqMonitorEnabled = false
 
     var onLiveUpdate: (() -> Void)?
 
@@ -118,7 +140,45 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         startCommon(id: id, mode: .monitoring, duration: nil, wavPath: nil, monitor: true, outputDeviceID: outputDeviceID)
     }
 
-    /// Hot-swaps the monitor output device while Live Monitor is running without dropping the Bluetooth stream.
+    /// Starts silent RFCOMM Port 12 LC3 streaming dedicated to feeding our CoreAudio HAL Virtual Mic.
+    /// Does NOT touch AVAudioEngine or AirPods Max unless monitorInHeadphones is true.
+    func startVirtualMicStream(monitorInHeadphones: Bool, outputDeviceID: AudioDeviceID? = nil) {
+        if active {
+            if mode == .virtualMic || mode == .monitoring {
+                setMonitorEnabled(monitorInHeadphones, outputDeviceID: outputDeviceID)
+            }
+            return
+        }
+        startCommon(id: nil, mode: .virtualMic, duration: nil, wavPath: nil, monitor: monitorInHeadphones, outputDeviceID: outputDeviceID)
+    }
+
+    /// Dynamically toggles local headphone monitoring without dropping Bluetooth or the virtual mic stream.
+    func setMonitorEnabled(_ enabled: Bool, outputDeviceID: AudioDeviceID? = nil) {
+        if let outID = outputDeviceID {
+            selectedOutputDeviceID = outID
+        }
+        guard active else {
+            monitorEnabled = enabled
+            return
+        }
+        if enabled == monitorEnabled { return }
+        monitorEnabled = enabled
+        decodeQueue.sync { dqMonitorEnabled = enabled }
+        if enabled {
+            do {
+                try startAudioEngine(outputDeviceID: selectedOutputDeviceID)
+            } catch {
+                monitorEnabled = false
+                decodeQueue.sync { dqMonitorEnabled = false }
+                lastError = error.localizedDescription
+            }
+        } else {
+            stopAudioEngine()
+        }
+        onLiveUpdate?()
+    }
+
+    /// Hot-swaps the headphone monitor output device while running without dropping the Bluetooth stream.
     func updateOutputDevice(_ outputDeviceID: AudioDeviceID?) {
         selectedOutputDeviceID = outputDeviceID
         guard active, monitorEnabled else { return }
@@ -137,24 +197,40 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         busyWaitTimer = nil
         busyWaitStartedAt = nil
         opening = false
+        sessionGeneration &+= 1
         let prevMode = mode
         mode = .idle
+
         if let ch = channel {
             _ = ch.close()
             channel = nil
         }
-        stopAudioEngine()
+
+        // Synchronize decodeQueue teardown so WAVWriter and counters finalize safely with zero races.
         var writeErr: String?
-        if let writer = wavWriter {
-            do { try writer.finalize() }
-            catch { writeErr = error.localizedDescription }
-            wavWriter = nil
-            // Never leave an empty 44-byte WAV header on disk if zero LC3 frames arrived.
-            if prevMode == .recording && frameCount == 0, let path = outputPath {
-                try? FileManager.default.removeItem(atPath: path)
+        decodeQueue.sync {
+            dqActive = false
+            dqMonitorEnabled = false
+            self.packetCount = dqPackets
+            self.frameCount = dqFrames
+            self.crcErrors = dqCrcErrors
+            self.decodeErrors = dqDecodeErrors
+            self.sumSqTotal = dqSumSqTotal
+            self.sampleTotal = dqSampleTotal
+            self.peakOverallDB = dqPeakOverallDB
+            if let writer = wavWriter {
+                do { try writer.finalize() }
+                catch { writeErr = error.localizedDescription }
+                wavWriter = nil
+                if prevMode == .recording && dqFrames == 0, let path = outputPath {
+                    try? FileManager.default.removeItem(atPath: path)
+                }
             }
+            decoder = nil
         }
-        decoder = nil
+
+        stopAudioEngine()
+
         let elapsed = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         let overallRMS = sampleTotal > 0 ? {
             let r = sqrt(sumSqTotal / Double(sampleTotal))
@@ -165,8 +241,15 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         if prevMode == .recording && frameCount > 0 && finalErr == nil, let path = outputPath {
             lastSavedURL = URL(fileURLWithPath: path)
         }
+
+        // Cleanly reset live meters when idle so UI displays "Idle" instead of stale dB readings.
+        latestRMSDB = -120.0
+        latestPeakDB = -120.0
+        levelHistory = Array(repeating: 0, count: 48)
+        monitorEnabled = false
+
         let summary: [String: Any] = [
-            "ok": finalErr == nil && (prevMode == .monitoring || frameCount > 0),
+            "ok": finalErr == nil && (prevMode == .monitoring || prevMode == .virtualMic || frameCount > 0),
             "mode": prevMode.rawValue,
             "sample_rate": 48_000,
             "channels": 1,
@@ -206,8 +289,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
             onLiveUpdate?()
             return
         }
-        // If a brief background telemetry poll or Port 10 command is finishing (~200-400ms),
-        // wait smoothly up to 3 seconds instead of rejecting the user's click immediately.
+
         if probe.deviceTransactionBusy {
             lastError = nil
             opening = true
@@ -264,19 +346,20 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         }
         var port: BluetoothRFCOMMChannelID = 12
         guard spp.getRFCOMMChannelID(&port) == 0 else {
-            lastError = "SPP RFCOMM channel ID unavailable"
+            lastError = "Bluetooth audio channel unavailable."
             if let id = id { probe.agentReply(id, ["ok": false, "error": "spp_channel_id_unavailable"]) }
             onLiveUpdate?()
             return
         }
+
+        let createdDecoder: DynamicLC3Decoder
+        let createdWriter: WAVWriter?
         do {
-            let dec = try DynamicLC3Decoder(sampleRate: 48_000, frameDurationUs: 10_000)
-            let writer = try wavPath.map { try WAVWriter(url: URL(fileURLWithPath: $0), sampleRate: 48_000, channels: 1) }
+            createdDecoder = try DynamicLC3Decoder(sampleRate: 48_000, frameDurationUs: 10_000)
+            createdWriter = try wavPath.map { try WAVWriter(url: URL(fileURLWithPath: $0), sampleRate: 48_000, channels: 1) }
             if monitor {
                 try startAudioEngine(outputDeviceID: outputDeviceID)
             }
-            self.decoder = dec
-            self.wavWriter = writer
         } catch {
             stopAudioEngine()
             lastError = error.localizedDescription
@@ -285,13 +368,13 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
             return
         }
 
-        self.requestID = mode == .recording ? id : nil
+        sessionGeneration &+= 1
+        self.requestID = (mode == .recording || mode == .monitoring) ? id : nil
         self.mode = mode
         self.targetDuration = duration
         self.outputPath = wavPath
         self.selectedOutputDeviceID = outputDeviceID
         self.monitorEnabled = monitor
-        self.parser = LC3PacketStream()
         self.packetCount = 0
         self.frameCount = 0
         self.crcErrors = 0
@@ -309,6 +392,23 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         self.lastPacketAt = nil
         self.opening = true
         self.openStartedAt = Date()
+
+        decodeQueue.sync {
+            self.parser = LC3PacketStream()
+            self.decoder = createdDecoder
+            self.wavWriter = createdWriter
+            self.dqPackets = 0
+            self.dqFrames = 0
+            self.dqCrcErrors = 0
+            self.dqDecodeErrors = 0
+            self.dqSumSqTotal = 0
+            self.dqSampleTotal = 0
+            self.dqPeakOverallDB = -120.0
+            self.dqLevelHistory = Array(repeating: 0, count: 48)
+            self.dqMonitorEnabled = monitor
+            self.dqActive = true
+        }
+
         self.onLiveUpdate?()
 
         probe.log("LC3 48kHz: opening RFCOMM port \(port) (\(mode.rawValue), monitor=\(monitor))")
@@ -318,7 +418,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
             let result = device.openRFCOMMChannelAsync(&ch, withChannelID: port, delegate: self)
             self.channel = ch
             if result != kIOReturnSuccess {
-                self.stop(id: id, error: String(format: "rfcomm12_open_failed_0x%08X", result))
+                self.stop(id: id, error: String(format: "Could not open 48 kHz Bluetooth audio link (0x%08X).", result))
             }
         }
         if closedWarm {
@@ -326,10 +426,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         } else {
             openAction()
         }
-        if mode == .monitoring, let id = id {
-            // Monitor stays running continuously; reply once channel opens (handled in openComplete).
-            self.requestID = id
-        }
+
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
         timer = t
         RunLoop.main.add(t, forMode: .common)
@@ -337,44 +434,50 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     private func tick() {
         if opening, let openStarted = openStartedAt, Date().timeIntervalSince(openStarted) > 5.0 {
-            stop(error: "Could not open HD audio link. Reconnect Bluetooth if the microphone is out of range.")
+            stop(error: "Could not open 48 kHz wireless link. Check that Mic Pro is powered on and nearby.")
             return
         }
-        // Proactive yield: if another Mac app opens standard Mic Pro audio while HD Monitor is streaming,
-        // close HD stream immediately so the transmitter never deadlocks between both modes.
+
+        // Proactive yield ONLY if another app opens the LEGACY 16 kHz Classic Bluetooth HFP mic.
+        // Apps using our 48 kHz Hi-Fi Virtual Mic ("Insta360 Mic Pro - 48 kHz Hi-Fi") are NOT legacy HFP
+        // and coexist with zero interference.
         if !opening, packetCount > 0 {
-            let usage = PowerMonitor.usage(maxAge: 0.25)
+            let usage = PowerMonitor.usage(maxAge: 0.35)
             if (usage["mic_input_running"] as? Bool) == true {
                 let clients = (usage["active_input_client_names"] as? [String]) ?? []
                 let who = clients.isEmpty ? "another app" : clients.joined(separator: ", ")
-                stop(error: "HD Live Monitor paused automatically because \(who) started using the microphone.")
+                stop(error: "48 kHz stream paused because \(who) opened legacy 16 kHz Bluetooth input. Switch \(who) to “\(CoreAudioVirtualMic.deviceName)” for glitch-free audio.")
                 return
             }
-            if let lastPkt = lastPacketAt, Date().timeIntervalSince(lastPkt) >= 1.8 {
-                stop(error: "HD audio stream paused because the microphone switched modes.")
+            if let lastPkt = lastPacketAt, Date().timeIntervalSince(lastPkt) >= 2.2 {
+                stop(error: "48 kHz wireless stream paused because the microphone switched modes.")
                 return
             }
         }
-        // First-frame stall watchdog when another app is already holding standard microphone input open.
+
         if !opening, let started = startedAt, packetCount == 0, Date().timeIntervalSince(started) >= 3.0 {
             let usage = PowerMonitor.usage(maxAge: 0)
             let clients = (usage["active_input_client_names"] as? [String]) ?? []
             let micBusy = (usage["mic_input_running"] as? Bool) == true
             if micBusy {
                 let who = clients.isEmpty ? "another app" : clients.joined(separator: ", ")
-                stop(error: "Microphone is active in \(who). Pause audio in \(who) first, then start HD Monitor.")
+                stop(error: "\(who) is holding the legacy 16 kHz Bluetooth input. Switch it to “\(CoreAudioVirtualMic.deviceName)” first.")
             } else {
-                stop(error: "Microphone didn't start HD streaming. Try reconnecting Bluetooth.")
+                stop(error: "Mic Pro didn't start 48 kHz streaming. Try toggling Bluetooth connection.")
             }
             return
         }
+
         if mode == .recording, let started = startedAt, let dur = targetDuration, Date().timeIntervalSince(started) >= dur {
             stop()
         }
     }
 
+    // MARK: - Pull-Based Low-Jitter Headphone Monitor (Only When Explicitly Enabled)
+
     private func startAudioEngine(outputDeviceID: AudioDeviceID?) throws {
         stopAudioEngine()
+        let ring = LockFreeAudioRing()
         let engine = AVAudioEngine()
         if let devID = outputDeviceID, let audioUnit = engine.outputNode.audioUnit {
             var targetID = devID
@@ -387,20 +490,25 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
                 UInt32(MemoryLayout<AudioDeviceID>.size)
             )
             if status != noErr {
-                throw AudioRoutingError(message: "Could not route monitor audio to the selected output device.")
+                throw AudioRoutingError(message: "Could not route headphone monitor to the selected output device.")
             }
         }
-        let node = AVAudioPlayerNode()
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false) else {
             throw LC3Error.decoderInitFailed
+        }
+        let node = AVAudioSourceNode(format: format) { _, _, frameCount, audioBufferList -> OSStatus in
+            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            if let buf = abl.first, let raw = buf.mData {
+                ring.popMono(into: raw.assumingMemoryBound(to: Float.self), frames: Int(frameCount))
+            }
+            return noErr
         }
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
         try engine.start()
-        node.play()
+        self.monitorRing = ring
         self.audioEngine = engine
-        self.playerNode = node
-        self.playbackFormat = format
+        self.sourceNode = node
         self.configChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -413,15 +521,15 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
     private func restartAudioEngineIfNeeded() {
         guard active, monitorEnabled, !engineRestartInFlight else { return }
         engineRestartInFlight = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self = self else { return }
             self.engineRestartInFlight = false
             guard self.active, self.monitorEnabled else { return }
             do {
                 try self.startAudioEngine(outputDeviceID: self.selectedOutputDeviceID)
-                self.probe?.log("LC3 48kHz: restarted AVAudioEngine after audio route/configuration change")
+                self.probe?.log("LC3 48kHz: restarted headphone monitor after output route change")
             } catch {
-                self.probe?.log("LC3 48kHz: AVAudioEngine restart error: \(error.localizedDescription)")
+                self.probe?.log("LC3 48kHz: headphone monitor restart error: \(error.localizedDescription)")
             }
         }
     }
@@ -431,101 +539,159 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
             NotificationCenter.default.removeObserver(obs)
             configChangeObserver = nil
         }
-        playerNode?.stop()
         audioEngine?.stop()
-        playerNode = nil
+        if let node = sourceNode {
+            audioEngine?.detach(node)
+        }
+        sourceNode = nil
         audioEngine = nil
-        playbackFormat = nil
+        monitorRing?.reset()
+        monitorRing = nil
     }
 
-    private func schedulePlayback(samples: [Int16]) {
-        if let engine = audioEngine, !engine.isRunning {
-            restartAudioEngineIfNeeded()
-            return
-        }
-        guard let node = playerNode, let fmt = playbackFormat,
-              let buffer = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(samples.count)),
-              let chData = buffer.floatChannelData else { return }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        let dst = chData[0]
-        for i in 0..<samples.count {
-            dst[i] = Float(samples[i]) / 32768.0
-        }
-        node.scheduleBuffer(buffer, completionHandler: nil)
-    }
+    // MARK: - IOBluetoothRFCOMMChannelDelegate
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.opening else { return }
             self.opening = false
             guard error == kIOReturnSuccess else {
-                self.stop(error: String(format: "rfcomm12_open_status_0x%08X", error))
+                self.stop(error: String(format: "Could not open 48 kHz wireless link (0x%08X).", error))
                 return
             }
             self.channel = rfcommChannel
             self.startedAt = Date()
-            // Send read-only GET noise reduction to wake the 48 kHz LC3plus stream.
             var wake = Array(serialNoiseRequest())
             let wr = wake.withUnsafeMutableBytes { rfcommChannel.writeSync($0.baseAddress, length: UInt16($0.count)) }
             self.probe?.log("LC3 48kHz: port 12 open, wake write=\(wr)")
             if wr != kIOReturnSuccess {
-                self.stop(error: String(format: "rfcomm12_wake_write_0x%08X", wr))
+                self.stop(error: String(format: "Could not start 48 kHz audio stream (0x%08X).", wr))
                 return
             }
             if self.mode == .monitoring, let id = self.requestID {
                 self.requestID = nil
                 self.probe?.agentReply(id, ["ok": true, "mode": "monitoring", "sample_rate": 48_000, "bitrate_kbps": 96])
             }
+            self.onLiveUpdate?()
         }
     }
 
     func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
+        guard dataLength > 0 else { return }
         let chunk = Data(bytes: dataPointer, count: dataLength)
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.mode != .idle, let decoder = self.decoder else { return }
+        let gen = sessionGeneration
+        decodeQueue.async { [weak self] in
+            guard let self, self.dqActive, let decoder = self.decoder else { return }
+            var latestNR: UInt8?
+            var latestBatt: UInt8?
+            var latestRMS: Double?
+            var latestPeak: Double?
+            var gotAudio = false
+            var wavFailure: String?
+
             for event in self.parser.append(chunk) {
                 switch event {
                 case .invalidCRC:
-                    self.crcErrors += 1
+                    self.dqCrcErrors += 1
                 case .control(let reading):
-                    if reading.subcommand == 0x05 { self.lastNoiseReduction = reading.value }
-                    else if reading.subcommand == 0x13 { self.lastBatteryPercent = reading.value }
+                    if reading.subcommand == 0x05 { latestNR = reading.value }
+                    else if reading.subcommand == 0x13 { latestBatt = reading.value }
                 case .audio(let packet):
-                    self.packetCount += 1
-                    self.lastPacketAt = Date()
+                    gotAudio = true
+                    self.dqPackets += 1
                     var packetSamples: [Int16] = []
                     packetSamples.reserveCapacity(packet.frames.count * decoder.frameSamples)
                     for frame in packet.frames {
                         let (pcm, ok) = decoder.decodeS16(frame.data)
-                        self.frameCount += 1
-                        if !ok { self.decodeErrors += 1 }
+                        self.dqFrames += 1
+                        if !ok { self.dqDecodeErrors += 1 }
                         packetSamples.append(contentsOf: pcm)
                     }
-                    let stats = DynamicLC3Decoder.levelStats(samples: packetSamples)
-                    self.latestRMSDB = stats.rmsDB
-                    self.latestPeakDB = stats.peakDB
-                    if stats.peakDB > self.peakOverallDB { self.peakOverallDB = stats.peakDB }
-                    let normalized = max(0.0, min(1.0, (stats.rmsDB + 75.0) / 75.0))
-                    if self.levelHistory.count >= 48 { self.levelHistory.removeFirst() }
-                    self.levelHistory.append(normalized)
-                    for s in packetSamples {
-                        let v = Double(s) / 32768.0
-                        self.sumSqTotal += v * v
+                    guard !packetSamples.isEmpty else { continue }
+
+                    // 1. Feed CoreAudio HAL Virtual Microphone directly (zero main-thread lag!)
+                    if let sink = self.virtualMicSink {
+                        packetSamples.withUnsafeBufferPointer { buf in
+                            if let base = buf.baseAddress {
+                                sink(base, buf.count)
+                            }
+                        }
                     }
-                    self.sampleTotal += packetSamples.count
+
+                    // 2. Optional Audio Comparison Studio tap
+                    if let compSink = self.comparisonSampleSink {
+                        compSink(packetSamples)
+                    }
+
+                    // 3. Optional headphone live monitor ring (never touches AirPods Max unless enabled)
+                    if self.dqMonitorEnabled, let mRing = self.monitorRing {
+                        packetSamples.withUnsafeBufferPointer { buf in
+                            if let base = buf.baseAddress {
+                                mRing.pushInt16(base, count: buf.count)
+                            }
+                        }
+                    }
+
+                    // 4. Optional 48 kHz WAV recorder
                     if let writer = self.wavWriter {
                         do { try writer.append(samples: packetSamples) }
-                        catch { self.stop(error: error.localizedDescription); return }
+                        catch { wavFailure = error.localizedDescription }
                     }
-                    if self.monitorEnabled {
-                        self.schedulePlayback(samples: packetSamples)
+
+                    let stats = DynamicLC3Decoder.levelStats(samples: packetSamples)
+                    latestRMS = stats.rmsDB
+                    latestPeak = stats.peakDB
+                    if stats.peakDB > self.dqPeakOverallDB { self.dqPeakOverallDB = stats.peakDB }
+                    let normalized = max(0.0, min(1.0, (stats.rmsDB + 72.0) / 72.0))
+                    if self.dqLevelHistory.count >= 48 { self.dqLevelHistory.removeFirst() }
+                    self.dqLevelHistory.append(normalized)
+                    for s in packetSamples {
+                        let v = Double(s) / 32768.0
+                        self.dqSumSqTotal += v * v
                     }
+                    self.dqSampleTotal += packetSamples.count
                 }
             }
-            let now = Date()
-            if now.timeIntervalSince(self.lastNotifyAt) >= 0.06 {
-                self.lastNotifyAt = now
-                self.onLiveUpdate?()
+
+            if let err = wavFailure {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.sessionGeneration == gen, self.active else { return }
+                    self.stop(error: err)
+                }
+                return
+            }
+
+            let now = ProcessInfo.processInfo.systemUptime
+            let shouldPushUI = (now - self.lastNotifyUptime) >= 0.055 || latestBatt != nil || latestNR != nil
+            if shouldPushUI {
+                self.lastNotifyUptime = now
+                let snapPackets = self.dqPackets
+                let snapFrames = self.dqFrames
+                let snapCrc = self.dqCrcErrors
+                let snapDec = self.dqDecodeErrors
+                let snapPeakAll = self.dqPeakOverallDB
+                let snapHistory = self.dqLevelHistory
+                let snapRMS = latestRMS
+                let snapPeak = latestPeak
+                let snapNR = latestNR
+                let snapBatt = latestBatt
+                let hadAudio = gotAudio
+
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.sessionGeneration == gen, self.active else { return }
+                    self.packetCount = snapPackets
+                    self.frameCount = snapFrames
+                    self.crcErrors = snapCrc
+                    self.decodeErrors = snapDec
+                    self.peakOverallDB = snapPeakAll
+                    self.levelHistory = snapHistory
+                    if let r = snapRMS { self.latestRMSDB = r }
+                    if let p = snapPeak { self.latestPeakDB = p }
+                    if let nr = snapNR { self.lastNoiseReduction = nr }
+                    if let b = snapBatt { self.lastBatteryPercent = b }
+                    if hadAudio { self.lastPacketAt = Date() }
+                    self.onLiveUpdate?()
+                }
             }
         }
     }
@@ -534,7 +700,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self = self, self.active else { return }
             self.channel = nil
-            self.stop(error: self.mode == .recording && self.frameCount == 0 ? "rfcomm12_closed_early" : nil)
+            self.stop(error: self.mode == .recording && self.frameCount == 0 ? "48 kHz wireless link closed unexpectedly." : nil)
         }
     }
 }

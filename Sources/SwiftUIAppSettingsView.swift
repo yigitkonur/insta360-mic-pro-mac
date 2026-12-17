@@ -33,6 +33,51 @@ struct MicProAppSettingsView: View {
 
     private var generalTab: some View {
         Form {
+            Section("48 kHz Virtual Microphone") {
+                LabeledContent("Audio Driver") {
+                    HStack(spacing: 8) {
+                        switch store.driverState {
+                        case .ready(let ver):
+                            Label("Installed (v\(ver))", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.green)
+                        case .updateAvailable(let inst, let bund):
+                            Button("Update v\(inst) → v\(bund)") {
+                                store.installVirtualMicDriver()
+                            }
+                            .controlSize(.small)
+                        case .installedNeedsReload:
+                            Button("Reload Driver") {
+                                store.installVirtualMicDriver()
+                            }
+                            .controlSize(.small)
+                        case .notInstalled:
+                            Button("Install 48 kHz Driver") {
+                                store.installVirtualMicDriver()
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+
+                Picker("Activation Mode", selection: Binding(
+                    get: { store.virtualMicPowerMode },
+                    set: { store.setVirtualMicPowerMode($0) }
+                )) {
+                    ForEach(VirtualMicPowerMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Text(store.virtualMicPowerMode.shortSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("Auto-select “\(CoreAudioVirtualMic.deviceName)” on connect", isOn: $store.virtualMicAutoDefaultInput)
+            }
+
             Section("Startup & Menu Bar") {
                 Toggle("Launch Mic Pro at Login", isOn: Binding(
                     get: { launchAtLogin },
@@ -131,16 +176,16 @@ struct MicProAppSettingsView: View {
 
     private var aiArtworkTab: some View {
         Form {
-            Section("Cloudflare Worker Endpoint") {
-                TextField("Worker URL", text: $store.aiWorkerURL, prompt: Text(WallpaperAIClient.defaultEndpoint))
+            Section("AI E-Ink Artwork Service") {
+                TextField("Service URL", text: $store.aiWorkerURL, prompt: Text(WallpaperAIClient.defaultEndpoint))
                     .onSubmit { store.saveAIWorkerURL() }
                     .onChange(of: store.aiWorkerURL) { _, _ in store.saveAIWorkerURL() }
 
                 HStack {
                     Label(
                         store.aiWorkerURL.trimmingCharacters(in: .whitespacesAndNewlines) == WallpaperAIClient.defaultEndpoint
-                            ? "Using built-in Mic Pro AI Worker"
-                            : "Using custom Worker endpoint",
+                            ? "Using built-in Mic Pro AI artwork service"
+                            : "Using custom artwork endpoint",
                         systemImage: "checkmark.seal.fill"
                     )
                     .font(.caption)
@@ -157,7 +202,7 @@ struct MicProAppSettingsView: View {
                     }
                 }
 
-                Text("API keys are stored only as Cloudflare Worker secrets and never shipped inside the Mac app. Requests are strictly rate-limited to 1 generation per minute per IP.")
+                Text("Free built-in artwork generation is rate-limited to 1 image per minute. API keys never ship inside the Mac app.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -26,33 +26,66 @@ enum PowerMonitor {
     }
     private static func readUsage() -> [String:Any] {
         guard let devices = try? AudioRouting.devices() else { return ["mic_input_running": NSNull(), "active_input_clients": NSNull()] }
-        let targets = Set(devices.filter {
+        let legacyTargets = Set(devices.filter {
             $0.name.contains(DeviceConfig.serialSuffix)
-                && $0.uid != CoreAudioVirtualMic.aggregateUID
+                && $0.uid != CoreAudioVirtualMic.deviceUID
+                && $0.uid != CoreAudioVirtualMic.feederUID
                 && $0.inputChannels > 0
         }.map { $0.id })
-        var clients = [String]()
+        let hifiTargets = Set(devices.filter {
+            $0.uid == CoreAudioVirtualMic.deviceUID && $0.inputChannels > 0
+        }.map { $0.id })
+
+        var legacyClients = [String]()
+        var hifiClients = [String]()
         var clientDataAvailable = false
+        let selfBundle = Bundle.main.bundleIdentifier
         if #available(macOS 14.2, *), let processes = values(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) {
             clientDataAvailable = true
             for process in processes {
                 let inputs = values(process, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput) ?? []
-                if !targets.isDisjoint(with: inputs), values(process, kAudioProcessPropertyIsRunningInput)?.first == 1 {
-                    clients.append(AudioRouting.string(process, selector: kAudioProcessPropertyBundleID))
+                guard values(process, kAudioProcessPropertyIsRunningInput)?.first == 1 else { continue }
+                let bundle = AudioRouting.string(process, selector: kAudioProcessPropertyBundleID)
+                if bundle == selfBundle { continue }
+                if !legacyTargets.isDisjoint(with: inputs) {
+                    legacyClients.append(bundle)
+                }
+                if !hifiTargets.isDisjoint(with: inputs) {
+                    hifiClients.append(bundle)
                 }
             }
         }
-        let states = targets.map { values($0, kAudioDevicePropertyDeviceIsRunningSomewhere)?.first }
+        let legacyStates = legacyTargets.map { values($0, kAudioDevicePropertyDeviceIsRunningSomewhere)?.first }
         let running: Any
-        if states.contains(where: { $0 == 1 }) { running = true }
-        else if states.contains(where: { $0 == nil }) { running = NSNull() }
+        if legacyStates.contains(where: { $0 == 1 }) { running = true }
+        else if legacyStates.contains(where: { $0 == nil }) { running = NSNull() }
         else { running = false }
-        let names = clients.map { bundle in
-            if bundle == "cn.shandianshuo.desktop" { return "Shandianshuo" }
-            if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundle }), let name = app.localizedName { return name }
-            return bundle.isEmpty ? "Unrecognized App" : bundle
+
+        let hifiRunning = hifiTargets.contains { values($0, kAudioDevicePropertyDeviceIsRunningSomewhere)?.first == 1 }
+
+        func resolveNames(_ bundles: [String]) -> [String] {
+            var seen = Set<String>()
+            var result: [String] = []
+            for bundle in bundles {
+                let name: String
+                if bundle == "cn.shandianshuo.desktop" { name = "Shandianshuo" }
+                else if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundle }), let localized = app.localizedName { name = localized }
+                else { name = bundle.isEmpty ? "Another App" : bundle }
+                if seen.insert(name).inserted { result.append(name) }
+            }
+            return result
         }
-        return ["active_input_client_names": clientDataAvailable ? names as Any : NSNull(), "mic_input_present": !targets.isEmpty, "mic_input_running": running,
-                "active_input_clients": clientDataAvailable ? clients as Any : NSNull()]
+
+        let legacyNames = resolveNames(legacyClients)
+        let hifiNames = resolveNames(hifiClients)
+        return [
+            "active_input_client_names": clientDataAvailable ? legacyNames as Any : NSNull(),
+            "mic_input_present": !legacyTargets.isEmpty,
+            "mic_input_running": running,
+            "active_input_clients": clientDataAvailable ? legacyClients as Any : NSNull(),
+            "hifi_mic_present": !hifiTargets.isEmpty,
+            "hifi_mic_running": hifiRunning,
+            "hifi_mic_client_names": clientDataAvailable ? hifiNames as Any : NSNull(),
+        ]
     }
 }

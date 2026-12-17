@@ -47,7 +47,7 @@ struct SwiftUISettingsView: View {
             }
 
             if store.bluetoothConnected && store.port10Authorized {
-                Section("Voice Profiles") {
+                Section {
                     HStack(spacing: 8) {
                         ForEach(AudioProfilePreset.all) { preset in
                             let isActive = store.activeProfileID == preset.id
@@ -70,9 +70,20 @@ struct SwiftUISettingsView: View {
                                 }
                             }
                             .disabled(!canWrite || store.pendingProfileID != nil)
+                            .help(preset.subtitle)
                         }
                     }
                     .padding(.vertical, 2)
+                } header: {
+                    HStack {
+                        Text("Voice Profiles")
+                        Spacer()
+                        if store.activeProfileID == nil && store.pendingProfileID == nil {
+                            Text("Custom Mix")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
 
@@ -87,6 +98,7 @@ struct SwiftUISettingsView: View {
                             }
                             Text("\(common.gainDB >= 0 ? "+" : "")\(common.gainDB) dB")
                                 .font(.body.monospacedDigit().weight(.medium))
+                                .contentTransition(.numericText())
                                 .frame(width: 56, alignment: .trailing)
                             Stepper(
                                 "Input Gain",
@@ -200,9 +212,13 @@ struct SwiftUISettingsView: View {
                     }
 
                     fieldToggleRow("Low-Cut Wind Filter", field: "low_cut", isOn: moreBoolBinding(\.lowCut, field: "low_cut"))
+                        .help("Reduces low-frequency wind rumble and desk vibrations")
                     fieldToggleRow("32-Bit Float Backup (USB-C)", field: "bit_32_float", isOn: moreBoolBinding(\.bit32Float, field: "bit_32_float"))
+                        .help("Records unclippable 32-bit float audio to onboard storage (transfer over USB-C)")
                     fieldToggleRow("Stereo Backup Recording", field: "internal_record_stereo", isOn: moreBoolBinding(\.internalRecordStereo, field: "internal_record_stereo"))
+                        .help("Captures dual-channel stereo backup tracks on the transmitter")
                     fieldToggleRow("Loop Recording", field: "loop_recording", isOn: moreBoolBinding(\.loopRecording, field: "loop_recording"))
+                        .help("Automatically overwrites oldest backup files when onboard storage fills")
 
                     LabeledContent {
                         HStack(spacing: 8) {
@@ -265,8 +281,28 @@ struct SwiftUISettingsView: View {
                 }
             }
 
-            Section {
-                DisclosureGroup("Technical Details", isExpanded: $showTechnicalDetails) {
+                Section("48 kHz Virtual Microphone") {
+                    Picker("Activation Mode", selection: Binding(
+                        get: { store.virtualMicPowerMode },
+                        set: { store.setVirtualMicPowerMode($0) }
+                    )) {
+                        ForEach(VirtualMicPowerMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .help(store.virtualMicPowerMode.shortSubtitle)
+
+                    Text(store.virtualMicPowerMode.shortSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle("Auto-select “\(CoreAudioVirtualMic.deviceName)” on connect", isOn: $store.virtualMicAutoDefaultInput)
+                        .help("Prevents Mac apps from falling back to legacy 16 kHz Bluetooth and protects AirPods audio quality.")
+                }
+
+                Section {
+                    DisclosureGroup("Technical Details", isExpanded: $showTechnicalDetails) {
                     VStack(alignment: .leading, spacing: 8) {
                         LabeledContent("Auto-Delete After Transfer") {
                             if let autoDel = store.autoDeleteAfterTransfer {
@@ -302,7 +338,7 @@ struct SwiftUISettingsView: View {
     }
 
     private func profileCardLabel(preset: AudioProfilePreset, active: Bool, pending: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 if pending {
                     ProgressView().controlSize(.mini)
@@ -311,15 +347,17 @@ struct SwiftUISettingsView: View {
                         .font(.caption.weight(.semibold))
                 }
                 Text(preset.name)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 0)
             }
             Text(preset.subtitle)
                 .font(.caption2)
-                .foregroundStyle(active ? .white.opacity(0.85) : .secondary)
+                .foregroundStyle(active ? .white.opacity(0.88) : .secondary)
                 .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

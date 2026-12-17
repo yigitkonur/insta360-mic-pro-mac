@@ -20,6 +20,13 @@ extension Probe {
     }
 
     func pollRecordingIfNeeded(force: Bool = false) {
+        // Never open RFCOMM Port 10 telemetry bursts while live voice audio is flowing
+        // (prevents Bluetooth radio jitter/distortion on AirPods Max and active recordings).
+        if !force {
+            if lc3Session?.active == true { return }
+            let usage = PowerMonitor.usage(maxAge: 0.4)
+            if (usage["mic_input_running"] as? Bool) == true { return }
+        }
         guard !handoffSuppressed, !deviceTransactionBusy, !userCommandLaneBusy,
               Date().timeIntervalSince(lastTelemetryAttempt) >= (force ? 5 : 30), primaryControlAvailable,
               !bluetoothOperation, pulseWorkflow == nil, serialPulse == nil, settingsPhase == nil, pending.isEmpty,

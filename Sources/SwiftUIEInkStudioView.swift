@@ -17,11 +17,12 @@ struct SwiftUIEInkStudioView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            canvasStage
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    creationDock
-                }
-                .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                canvasStage
+                Divider()
+                creationDock
+            }
+            .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
 
             if store.einkInspectorVisible {
                 Divider()
@@ -57,6 +58,7 @@ struct SwiftUIEInkStudioView: View {
                         showUploadConfirm = true
                     } label: {
                         Label("Upload to Mic Pro", systemImage: "arrow.up.circle.fill")
+                            .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderedProminent)
                     .help("Back up current display and upload this artwork to Mic Pro")
@@ -102,8 +104,10 @@ struct SwiftUIEInkStudioView: View {
                     preview: displayedPreviewImage,
                     connected: store.bluetoothConnected,
                     recording: store.internalRecording,
-                    size: 228
+                    size: 228,
+                    isBlankArtwork: (showingOnDeviceComparison || store.sourceImageName == "Current On-Device Screen") && store.deviceWallpaperIsBlank
                 )
+                .animation(.snappy(duration: 0.22), value: showingOnDeviceComparison)
 
                 if store.aiGenerating || store.einkAutoSyncing {
                     VStack(spacing: 8) {
@@ -141,7 +145,8 @@ struct SwiftUIEInkStudioView: View {
                 Text(showingOnDeviceComparison ? "Currently on Mic Pro" : store.sourceImageName)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
+                    .help(showingOnDeviceComparison ? "Synced from your Mic Pro display" : store.sourceImageName)
 
                 if let err = store.einkRenderError {
                     Label(err, systemImage: "exclamationmark.triangle.fill")
@@ -221,10 +226,7 @@ struct SwiftUIEInkStudioView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(.bar)
-        .overlay(alignment: .top) {
-            Divider()
-        }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var aiPromptBar: some View {
@@ -269,6 +271,7 @@ struct SwiftUIEInkStudioView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
+                .help(store.aiRateLimitCountdown > 0 ? "Free AI generator allows 1 image per minute — ready in \(store.aiRateLimitCountdown)s" : "Generate 6-color E-Ink artwork (⌘↩)")
                 .disabled(
                     store.aiGenerating
                         || store.aiRateLimitCountdown > 0

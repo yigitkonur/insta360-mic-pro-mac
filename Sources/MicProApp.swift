@@ -159,31 +159,30 @@ struct MicProCommands: Commands {
 
         CommandMenu("Microphone") {
             Button(store.txCommon?.mute == true ? "Unmute Microphone" : "Mute Microphone") {
-                guard let muted = store.txCommon?.mute else { return }
-                store.setTXSetting(group: .txCommon, field: "mute", value: muted ? "off" : "on")
-            }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.txCommon == nil || store.lc3Active)
-
-            Button(store.internalRecording ? "Stop On-Device Recording" : "Start On-Device Recording") {
-                guard let rec = store.txCommon?.recording else { return }
-                store.setTXSetting(group: .txCommon, field: "recording", value: rec ? "off" : "on")
-            }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.txCommon == nil || store.lc3Active)
-
-            Divider()
-
-            Button(store.lc3Active ? "Stop HD Live Monitor" : "Start HD Live Monitor") {
-                if store.lc3Active {
-                    store.stopLC3Session()
-                } else {
-                    store.startLC3Monitor(from: .studio)
+                if let muted = store.txCommon?.mute {
+                    store.setTXSetting(group: .txCommon, field: "mute", value: muted ? "off" : "on")
                 }
             }
-            .disabled(!store.bluetoothConnected || !store.liblc3Available || !store.sppPort12Available)
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.lc3Active)
+
+            Button(store.internalRecording ? "Stop On-Device Recording" : "Start On-Device Recording") {
+                store.setTXSetting(group: .txCommon, field: "recording", value: store.internalRecording ? "off" : "on")
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.lc3Active)
 
             Divider()
+
+            Button(store.virtualMicActive ? "Pause 48 kHz Hi-Fi Virtual Mic" : "Start 48 kHz Hi-Fi Virtual Mic") {
+                if store.virtualMicActive {
+                    store.disableVirtualMic()
+                } else {
+                    store.enableVirtualMic(from: .studio)
+                }
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .disabled(!store.bluetoothConnected || !store.driverState.isUsable)
 
             Button("Locate Mic (Flash Status Lights)") {
                 store.triggerBlink()
@@ -193,7 +192,23 @@ struct MicProCommands: Commands {
             Button("Refresh Status") {
                 store.refreshAllStatus()
             }
-            .keyboardShortcut("r", modifiers: [.command])
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(store.busy)
+
+            Divider()
+
+            Button("Overview") { store.requestOpenStudio(section: .overview) }
+                .keyboardShortcut("1", modifiers: .command)
+            Button("HD Audio") { store.requestOpenStudio(section: .audio48k) }
+                .keyboardShortcut("2", modifiers: .command)
+            Button("Mic Settings") { store.requestOpenStudio(section: .settings) }
+                .keyboardShortcut("3", modifiers: .command)
+            Button("E-Ink Studio") { store.requestOpenStudio(section: .eink) }
+                .keyboardShortcut("4", modifiers: .command)
+            Button("Recordings") { store.requestOpenStudio(section: .recordings) }
+                .keyboardShortcut("5", modifiers: .command)
+            Button("Battery") { store.requestOpenStudio(section: .battery) }
+                .keyboardShortcut("6", modifiers: .command)
         }
     }
 }

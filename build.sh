@@ -16,7 +16,14 @@ ARCH="${MICPRO_ARCH:-$(uname -m)}"
 MIN_MACOS="15.0"
 
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks" logs
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL" logs
+
+# Build and verify our MIT CoreAudio HAL AudioServerPlugIn virtual mic driver (MicProHiFiAudio.driver).
+MICPRO_DRIVER_VERSION="${micpro_app_version}" \
+MICPRO_DRIVER_BUILD="${micpro_build_number}" \
+MICPRO_SIGN_ID="${MICPRO_SIGN_IDENTITY:-}" \
+  ./Driver/build-driver.sh
+ditto "build/MicProHiFiAudio.driver" "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
 
 if [[ -f "Resources/AppIcon.icns" ]]; then
   cp "Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
@@ -53,6 +60,7 @@ swiftc -O -j "$(sysctl -n hw.ncpu)" \
   "${SWIFT_EXTRA_ARGS[@]}" \
   -module-cache-path build/module-cache \
   Sources/*.swift \
+  -framework Accelerate \
   -framework AppKit \
   -framework AudioToolbox \
   -framework AVFoundation \
@@ -131,7 +139,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry, adjust live TX settings, stream 48 kHz LC3 audio, download recordings, and update the 6-color E-Ink display.</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>Mic Pro Powerpack connects to your Insta360 Mic Pro over Bluetooth to read telemetry and control transmitter settings.</string>
-<key>NSAudioCaptureUsageDescription</key><string>Mic Pro Powerpack uses macOS Core Audio Taps to expose the 48 kHz wireless microphone stream as a native virtual microphone for Zoom, Google Meet, Chrome, Discord, and OBS.</string>
+<key>NSMicrophoneUsageDescription</key><string>Mic Pro Powerpack records short microphone clips inside the Audio Quality Comparison Studio so you can compare 48 kHz Hi-Fi against standard Bluetooth or your Mac's built-in microphone.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Mic Pro Powerpack monitors active audio devices to protect your live sessions and route 48 kHz wireless audio cleanly.</string>
 ${SPARKLE_PLIST_BLOCK}
 </dict></plist>
 PLIST
@@ -158,6 +167,11 @@ if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
     KEYCHAIN_ARGS=(--keychain "$MICPRO_KEYCHAIN")
   fi
   sign_sparkle_nested "$MICPRO_SIGN_IDENTITY" --options runtime --timestamp "${KEYCHAIN_ARGS[@]}"
+  if [[ -d "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver" ]]; then
+    codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
+      --sign "$MICPRO_SIGN_IDENTITY" \
+      "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
+  fi
   if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
     codesign --force --options runtime --timestamp "${KEYCHAIN_ARGS[@]}" \
       --sign "$MICPRO_SIGN_IDENTITY" \
@@ -180,6 +194,9 @@ if [[ -n "${MICPRO_SIGN_IDENTITY:-}" ]]; then
   fi
 elif [[ "${MICPRO_ADHOC:-0}" == "1" || ! -f ".signing/MicPro.keychain-db" ]]; then
   sign_sparkle_nested - --timestamp=none
+  if [[ -d "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver" ]]; then
+    codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
+  fi
   if [[ -f "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib" ]]; then
     codesign --force --sign - --timestamp=none "$APP_BUNDLE/Contents/Frameworks/liblc3.dylib"
   fi

@@ -80,6 +80,7 @@ jobs:
           test -f "build/Mic Pro Powerpack.app/Contents/MacOS/MicProBatteryReader"
           test -f "build/Mic Pro Powerpack.app/Contents/Frameworks/liblc3.dylib"
           test -d "build/Mic Pro Powerpack.app/Contents/Frameworks/Sparkle.framework"
+          test -d "build/Mic Pro Powerpack.app/Contents/Library/Audio/Plug-Ins/HAL/MicProHiFiAudio.driver"
           test -f "build/Mic Pro Powerpack.app/Contents/Resources/AppIcon.icns"
           codesign --verify --deep --strict --verbose=2 "build/Mic Pro Powerpack.app"
           ditto -c -k --keepParent "build/Mic Pro Powerpack.app" "build/Mic-Pro-Powerpack-ci.zip"

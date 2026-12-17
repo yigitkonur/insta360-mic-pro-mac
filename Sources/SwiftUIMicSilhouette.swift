@@ -7,29 +7,47 @@ struct MicHardwareSilhouetteView: View {
     let connected: Bool
     let recording: Bool
     var size: CGFloat = 148
+    var isBlankArtwork: Bool = false
+    var ringAccent: Color? = nil
+    var pulsing: Bool = false
+
+    @State private var pulseActive = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var effectiveRingColor: Color {
+        if let ringAccent { return ringAccent }
+        if recording { return Color.red.opacity(0.88) }
+        if connected { return Color.green.opacity(0.72) }
+        return Color.secondary.opacity(0.28)
+    }
 
     var body: some View {
         ZStack {
-            // Outer metallic housing bezel
+            // Subtle outer status aura when streaming or recording
+            if pulsing && !reduceMotion {
+                Circle()
+                    .stroke(effectiveRingColor.opacity(pulseActive ? 0.08 : 0.42), lineWidth: max(2, size * 0.025))
+                    .scaleEffect(pulseActive ? 1.07 : 1.0)
+                    .animation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true), value: pulseActive)
+            }
+
+            // Outer anodized metallic housing bezel
             Circle()
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(white: 0.44),
-                            Color(white: 0.24),
+                            Color(white: 0.46),
+                            Color(white: 0.22),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
-                .shadow(color: Color.black.opacity(0.22), radius: size * 0.06, x: 0, y: size * 0.03)
+                .shadow(color: Color.black.opacity(0.24), radius: size * 0.06, x: 0, y: size * 0.03)
 
-            // Subtle live connection accent ring
+            // Live status ring
             Circle()
-                .strokeBorder(
-                    recording ? Color.red.opacity(0.85) : (connected ? Color.green.opacity(0.65) : Color.secondary.opacity(0.25)),
-                    lineWidth: max(2, size * 0.018)
-                )
+                .strokeBorder(effectiveRingColor, lineWidth: max(2, size * 0.02))
                 .padding(size * 0.012)
 
             // Inner dark bezel
@@ -40,9 +58,15 @@ struct MicHardwareSilhouetteView: View {
             // Active circular screen + bottom physical button legend band
             ZStack {
                 Circle()
-                    .fill(Color(white: 0.65))
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(white: 0.84), Color(white: 0.72)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
 
-                if let preview {
+                if let preview, !isBlankArtwork {
                     // Visible E-Ink area is top 208 px of the 240×240 canvas (bottom 32 px sit under hardware mask).
                     Image(nsImage: preview)
                         .resizable()
@@ -50,15 +74,18 @@ struct MicHardwareSilhouetteView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: size * 0.82, height: size * 0.82)
                 } else {
-                    VStack(spacing: 4) {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: size * 0.18, weight: .semibold))
+                    // Tactile matte E-Ink paper dial when device has a blank/solid wallpaper
+                    VStack(spacing: max(2, size * 0.025)) {
+                        Image(systemName: "waveform.and.mic")
+                            .font(.system(size: size * 0.19, weight: .semibold))
                             .foregroundStyle(Color(white: 0.22))
-                        Text("E-Ink")
-                            .font(.system(size: max(10, size * 0.08), weight: .semibold))
-                            .foregroundStyle(Color(white: 0.26))
+                        if size >= 72 {
+                            Text("E-Ink Ready")
+                                .font(.system(size: max(9, size * 0.075), weight: .semibold, design: .rounded))
+                                .foregroundStyle(Color(white: 0.30))
+                        }
                     }
-                    .offset(y: -size * 0.07)
+                    .offset(y: -size * 0.08)
                 }
 
                 // Bottom curved physical icon mask (Power & Record marks)
@@ -102,6 +129,12 @@ struct MicHardwareSilhouetteView: View {
             .padding(size * 0.09)
         }
         .frame(width: size, height: size)
+        .onAppear {
+            if pulsing && !reduceMotion { pulseActive = true }
+        }
+        .onChange(of: pulsing) { _, nowPulsing in
+            pulseActive = nowPulsing && !reduceMotion
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "Insta360 Mic Pro hardware preview, \(connected ? "connected" : "disconnected")\(recording ? ", onboard recording active" : "")"

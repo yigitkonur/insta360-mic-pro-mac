@@ -138,6 +138,7 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
         SystemBattery.bootstrapPairedTargetIfNeeded()
         Task { @MainActor [weak self] in
             guard let self else { return }
+            self.studioStore.wireBackendCallbacks()
             self.studioStore.updater.onSessionFinished = { [weak self] in
                 self?.restoreAccessoryPolicyIfNoNormalWindows()
             }
@@ -699,7 +700,11 @@ class Probe: NSObject, NSApplicationDelegate, CBCentralManagerDelegate, CBPeriph
         studioStore.requestOpenStudio(section: nil)
     }
     func requestFreshBattery() {
-        guard !batteryReadPending, Date().timeIntervalSince(batteryReadStarted) > 4 else { return }
+        // Skip spawning external Bluetooth helper subprocess while live audio is active to minimize bluetoothd XPC load.
+        if lc3Session?.active == true { return }
+        let usage = PowerMonitor.usage(maxAge: 0.5)
+        if (usage["mic_input_running"] as? Bool) == true { return }
+        guard !batteryReadPending, Date().timeIntervalSince(batteryReadStarted) > 12 else { return }
         batteryReadPending = true; batteryReadStarted = Date()
         let path = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/MicProBatteryReader")
         DispatchQueue.global(qos: .utility).async { [weak self] in

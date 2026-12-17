@@ -107,6 +107,7 @@ enum ConnectFailureReason: Equatable, Sendable {
 }
 
 enum GuardedMicAction: Identifiable, Equatable {
+    case enableVirtualMic
     case startLC3Monitor
     case startLC3Recording
     case disconnectBluetooth
@@ -114,6 +115,7 @@ enum GuardedMicAction: Identifiable, Equatable {
 
     var id: String {
         switch self {
+        case .enableVirtualMic: return "virtual_mic"
         case .startLC3Monitor: return "lc3_monitor"
         case .startLC3Recording: return "lc3_record"
         case .disconnectBluetooth: return "disconnect_bt"
@@ -123,8 +125,8 @@ enum GuardedMicAction: Identifiable, Equatable {
 
     var actionTitle: String {
         switch self {
-        case .startLC3Monitor: return "Microphone Is in Use"
-        case .startLC3Recording: return "Microphone Is in Use"
+        case .enableVirtualMic, .startLC3Monitor, .startLC3Recording:
+            return "Legacy 16 kHz Mic Is Active"
         case .disconnectBluetooth: return "Disconnect Mic Pro?"
         case .handoffToPhone: return "Switch Mic Pro to Phone?"
         }
@@ -132,8 +134,10 @@ enum GuardedMicAction: Identifiable, Equatable {
 
     var warningDetail: String {
         switch self {
+        case .enableVirtualMic:
+            return "Switching to 48 kHz Hi-Fi will release the legacy 16 kHz Bluetooth stream. Select “Insta360 Mic Pro - 48 kHz Hi-Fi” in that app for crystal-clear voice and glitch-free AirPods audio."
         case .startLC3Monitor, .startLC3Recording:
-            return "Starting 48 kHz HD Audio switches wireless modes and will pause audio in that app."
+            return "Starting 48 kHz HD Audio switches wireless modes and will pause the legacy 16 kHz stream in that app."
         case .disconnectBluetooth, .handoffToPhone:
             return "Disconnecting now will stop microphone audio in that app."
         }
@@ -192,7 +196,7 @@ struct AudioProfilePreset: Identifiable {
             id: "studio_bright",
             name: "Studio",
             shortName: "Studio",
-            subtitle: "NR Off · Bright · Low-Cut · Front",
+            subtitle: "Crisp & unfiltered · Front",
             icon: "sparkles",
             commonTargets: [
                 ("noise_reduction", "off"),
@@ -209,7 +213,7 @@ struct AudioProfilePreset: Identifiable {
             id: "noisy_room",
             name: "Noisy Room",
             shortName: "Noisy",
-            subtitle: "Strong NR · Pure Vocals · Dynamic · Omni",
+            subtitle: "Max noise canceling · Dynamic",
             icon: "wind",
             commonTargets: [
                 ("noise_reduction", "strong"),
@@ -226,7 +230,7 @@ struct AudioProfilePreset: Identifiable {
             id: "podcast_warm",
             name: "Podcast",
             shortName: "Podcast",
-            subtitle: "Weak NR · Full Tone · Pure Vocals · Front",
+            subtitle: "Warm vocals · Gentle NR",
             icon: "mic.and.signal.meter",
             commonTargets: [
                 ("noise_reduction", "weak"),
@@ -370,6 +374,44 @@ struct RecordingRow: Identifiable, Hashable {
     var transferLabel: String {
         isTranscodedWAV ? "WAV → OGG" : "OGG"
     }
+
+    var shortFormatTag: String {
+        let lower = name.lowercased()
+        if lower.contains("32bit") { return "32-bit" }
+        if isTranscodedWAV { return "WAV" }
+        return format.uppercased()
+    }
+
+    var sizeText: String {
+        sizeBytes > 0 ? MicStyle.bytes(sizeBytes) : "—"
+    }
+
+    /// Parses raw transmitter filenames like `audio_261215_030609_32bit_orig_stereo.ogg`
+    /// into readable titles like `Dec 15 · 03:06 · Stereo`.
+    var humanTitle: String {
+        let lower = name.lowercased()
+        let baseDate: String
+        if fileTime > 946_684_800 {
+            baseDate = Self.humanTitleFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(fileTime)))
+        } else {
+            return name
+        }
+        var tags: [String] = []
+        if lower.contains("stereo") { tags.append("Stereo") }
+        else if lower.contains("mono") { tags.append("Mono") }
+        if lower.contains("proc") { tags.append("Processed") }
+        else if lower.contains("orig") { tags.append("Original") }
+        if tags.isEmpty {
+            return "Recording · \(baseDate)"
+        }
+        return "\(baseDate) · \(tags.joined(separator: " "))"
+    }
+
+    private static let humanTitleFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d · HH:mm"
+        return f
+    }()
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -602,6 +644,67 @@ final class MicProStore {
     var virtualMicActive = false
     var virtualMicHearInHeadphones = false
     var virtualMicError: String?
+    var driverState: HALDriverInstallState = .notInstalled
+    var virtualMicInstalling = false
+    var virtualMicClients: [String] = []
+    var virtualMicClientRunning = false
+    var virtualMicWarmSecondsRemaining = 0
+    var virtualMicPinnedManual = false
+    var virtualMicPowerMode: VirtualMicPowerMode = {
+        if let raw = UserDefaults.standard.string(forKey: "virtualMicPowerMode"),
+           let mode = VirtualMicPowerMode(rawValue: raw) {
+            return mode
+        }
+        return .smartReady
+    }() {
+        didSet { UserDefaults.standard.set(virtualMicPowerMode.rawValue, forKey: "virtualMicPowerMode") }
+    }
+    var virtualMicAutoDefaultInput: Bool = {
+        if UserDefaults.standard.object(forKey: "virtualMicAutoDefaultInput") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "virtualMicAutoDefaultInput")
+    }() {
+        didSet { UserDefaults.standard.set(virtualMicAutoDefaultInput, forKey: "virtualMicAutoDefaultInput") }
+    }
+    private var previousDefaultInputUID: String?
+    private var wasBluetoothConnected = false
+    private var didInitialAutoInputSwitch = false
+    private var warmGraceTimer: Timer?
+    private var autoDefaultReassertTask: Task<Void, Never>?
+
+    var virtualMicClientsSummary: String {
+        if virtualMicClients.isEmpty { return "an app" }
+        return virtualMicClients.joined(separator: ", ")
+    }
+
+    var isUsingBluetoothHeadphones: Bool {
+        guard let out = outputDevices.first(where: { $0.uid == selectedOutputUID }) else { return false }
+        let lower = out.name.lowercased()
+        if lower.contains("airpods") || lower.contains("beats") || lower.contains("headphone") || lower.contains("buds") || lower.contains("bose") || lower.contains("sony") {
+            return true
+        }
+        let transport = AudioRouting.uint32(out.id, selector: kAudioDevicePropertyTransportType)
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    var audioPathBadgeText: String {
+        if !bluetoothConnected {
+            return usbVolumeName != nil ? "USB-C" : "Offline"
+        }
+        if lc3Active && virtualMicActive {
+            return virtualMicClientRunning ? "48 kHz Hi-Fi Live" : "48 kHz Warm"
+        }
+        if lc3Active {
+            return "48 kHz Active"
+        }
+        if isMicActiveInOtherApp {
+            return "16 kHz Legacy BT"
+        }
+        if driverState.isUsable && selectedInputUID == CoreAudioVirtualMic.deviceUID {
+            return "48 kHz Ready"
+        }
+        return driverState.isUsable ? "48 kHz Available" : "16 kHz Standard"
+    }
+
     var autoPlayTestClip: Bool = {
         if UserDefaults.standard.object(forKey: "autoPlayTestClip") == nil { return true }
         return UserDefaults.standard.bool(forKey: "autoPlayTestClip")
@@ -612,6 +715,7 @@ final class MicProStore {
 
     // Local WAV Playback (Voice Memos-grade interactive waveform player)
     let wavPlayer = LocalWAVPlayer()
+    let comparisonStudio = AudioComparisonStudio()
     var playingTakeURL: URL?
     var isAudioPlaying = false
     var playbackTime: TimeInterval = 0
@@ -655,6 +759,7 @@ final class MicProStore {
     var einkCreatorMode: EInkCreatorMode = .aiGenerate
     var einkInspectorVisible = false
     var deviceVerifiedWallpaper: NSImage?
+    var deviceWallpaperIsBlank = false
     var deviceVerifiedWallpaperPath: String?
     var deviceVerifiedWallpaperMD5: String?
     var einkAutoSyncing = false
@@ -916,10 +1021,20 @@ final class MicProStore {
             }
         }
         if probe.virtualMic == nil { probe.virtualMic = CoreAudioVirtualMic() }
-        probe.virtualMic?.onStateChange = { [weak self] in
-            Task { @MainActor in
-                self?.syncVirtualMicState()
-                self?.refreshAudioDevices()
+        if let vm = probe.virtualMic {
+            probe.lc3Session?.virtualMicSink = { [weak vm] samples, count in
+                vm?.feedMonoInt16(samples, count: count)
+            }
+            vm.onStateChange = { [weak self] in
+                Task { @MainActor in
+                    self?.syncVirtualMicState()
+                    self?.refreshAudioDevices()
+                }
+            }
+            vm.onClientDemandChanged = { [weak self] running, clients in
+                Task { @MainActor in
+                    self?.handleVirtualMicClientDemand(running: running, clients: clients)
+                }
             }
         }
         if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
@@ -981,6 +1096,7 @@ final class MicProStore {
 
         let btDevice = SystemBattery.device()
         hasPairedBluetoothDevice = (btDevice != nil)
+        let prevConnected = bluetoothConnected
         bluetoothConnected = btDevice?.isConnected() == true
         if bluetoothConnected {
             bluetoothConnecting = false
@@ -997,6 +1113,13 @@ final class MicProStore {
         } else {
             sppPort12Available = false
         }
+        if bluetoothConnected && (!prevConnected || !didInitialAutoInputSwitch) {
+            didInitialAutoInputSwitch = true
+            handleBluetoothBecameConnected()
+        } else if !bluetoothConnected && prevConnected {
+            handleBluetoothBecameDisconnected()
+        }
+        wasBluetoothConnected = bluetoothConnected
         port10Authorized = probe.authorized
         usbVolumeName = probe.connectedUSBVolumes().first?.root.lastPathComponent
         handoffSuppressed = probe.handoffSuppressed
@@ -1023,10 +1146,16 @@ final class MicProStore {
         }
         chargingLabel = probe.chargingLabel
 
-        // Fresh active-mic detection for Mic Guard
+        // Fresh active-mic detection for Mic Guard (distinguishes legacy 16 kHz HFP vs 48 kHz Hi-Fi)
         let usage = PowerMonitor.usage(maxAge: 0.4)
         activeMicClients = (usage["active_input_client_names"] as? [String]) ?? []
         isMicActiveInOtherApp = (usage["mic_input_running"] as? Bool) == true
+        if let hifiClients = usage["hifi_mic_client_names"] as? [String], !hifiClients.isEmpty {
+            virtualMicClients = hifiClients
+        }
+        if let hifiRun = usage["hifi_mic_running"] as? Bool {
+            virtualMicClientRunning = hifiRun
+        }
 
         let strings = probe.powerStrings()
         activityText = strings.activity
@@ -1070,13 +1199,16 @@ final class MicProStore {
             lastVerifiedPathCache = verifiedPath
             deviceVerifiedWallpaperPath = verifiedPath
             deviceVerifiedWallpaperMD5 = verifiedMD5
-            deviceVerifiedWallpaper = verifiedPath.flatMap { NSImage(contentsOfFile: $0) }
+            let loaded = verifiedPath.flatMap { NSImage(contentsOfFile: $0) }
+            deviceVerifiedWallpaper = loaded
+            deviceWallpaperIsBlank = loaded.map { Self.isEffectivelyBlankWallpaper($0) } ?? false
             refreshBackups()
         }
 
         refreshAudioDevices()
         syncLC3State()
         syncVirtualMicState()
+        maintainFastTalkInstantModeIfNeeded()
         syncTransferProgress()
 
         panelShortcutSelection = probe.panelShortcut?.selection ?? 0
@@ -1164,46 +1296,359 @@ final class MicProStore {
         virtualMicActive = vm.isActive
         virtualMicHearInHeadphones = vm.hearInHeadphones
         virtualMicError = vm.lastError
+        driverState = vm.driverState
+        virtualMicInstalling = vm.installingDriver
+        virtualMicClientRunning = vm.clientDemandActive
+        virtualMicClients = vm.activeClients
     }
 
-    func enableVirtualMic() {
-        guard let probe = probe else { return }
+    func refreshDriverStatus() {
+        probe?.virtualMic?.refreshDriverStatus()
+        syncVirtualMicState()
+        refreshAudioDevices()
+    }
+
+    func installVirtualMicDriver() {
         wireBackendCallbacks()
-        guard let vm = probe.virtualMic else { return }
+        guard let vm = probe?.virtualMic else { return }
+        vm.installOrUpdateDriver { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.syncVirtualMicState()
+                self.refreshAudioDevices()
+                switch result {
+                case .success:
+                    self.setToolbarStatus("Installed “\(CoreAudioVirtualMic.deviceName)” driver", autoDismissSeconds: 4.5)
+                    if self.bluetoothConnected && self.virtualMicAutoDefaultInput {
+                        self.promoteHiFiAsDefaultInput(scheduleReasserts: false)
+                    }
+                    self.maintainFastTalkInstantModeIfNeeded()
+                case .failure(let err):
+                    if !err.localizedDescription.localizedCaseInsensitiveContains("canceled") {
+                        self.presentStudioError(title: "Driver Installation Failed", message: err.localizedDescription)
+                    }
+                }
+            }
+        }
+        syncVirtualMicState()
+    }
+
+    func uninstallVirtualMicDriver() {
+        wireBackendCallbacks()
+        guard let vm = probe?.virtualMic else { return }
+        stopWarmGraceTimer()
+        disableVirtualMic()
+        if selectedInputUID == CoreAudioVirtualMic.deviceUID {
+            restorePreviousDefaultInputIfNeeded()
+        }
+        vm.uninstallDriver { [weak self] result in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.syncVirtualMicState()
+                self.refreshAudioDevices()
+                switch result {
+                case .success:
+                    self.setToolbarStatus("Removed 48 kHz Virtual Microphone driver", autoDismissSeconds: 4.0)
+                case .failure(let err):
+                    if !err.localizedDescription.localizedCaseInsensitiveContains("canceled") {
+                        self.presentStudioError(title: "Driver Removal Failed", message: err.localizedDescription)
+                    }
+                }
+            }
+        }
+        syncVirtualMicState()
+    }
+
+    func setVirtualMicPowerMode(_ mode: VirtualMicPowerMode) {
+        virtualMicPowerMode = mode
+        if mode == .fastTalkInstant {
+            stopWarmGraceTimer()
+            maintainFastTalkInstantModeIfNeeded()
+            setToolbarStatus("Fast Talk Instant Mode enabled — 48 kHz stays warm", autoDismissSeconds: 3.5)
+        } else {
+            virtualMicPinnedManual = false
+            if virtualMicActive && !virtualMicClientRunning && !virtualMicHearInHeadphones {
+                beginWarmGraceCountdown(seconds: 30)
+            }
+            setToolbarStatus("Smart Ready mode enabled — starts automatically on demand", autoDismissSeconds: 3.5)
+        }
+    }
+
+    func enableVirtualMic(from surface: AlertSurface = .studio, manualPin: Bool = true) {
+        wireBackendCallbacks()
+        guard let vm = probe?.virtualMic else { return }
+        vm.refreshDriverStatus()
+        syncVirtualMicState()
+        guard vm.driverState.isUsable else {
+            virtualMicError = VirtualMicError.driverNotInstalled.localizedDescription
+            return
+        }
+        // Guard BEFORE mutating any Virtual Mic state so clicking Cancel never leaves a fake green Active state!
+        let usage = PowerMonitor.usage(maxAge: 0)
+        activeMicClients = (usage["active_input_client_names"] as? [String]) ?? []
+        isMicActiveInOtherApp = (usage["mic_input_running"] as? Bool) == true
+        if isMicActiveInOtherApp {
+            pendingGuardedAction = ScopedGuardedAction(action: .enableVirtualMic, surface: surface)
+            return
+        }
+        enableVirtualMicUnchecked(manualPin: manualPin)
+    }
+
+    private func enableVirtualMicUnchecked(manualPin: Bool) {
+        guard let probe = probe, let vm = probe.virtualMic else { return }
+        wireBackendCallbacks()
+        stopWarmGraceTimer()
         do {
             try vm.start(hearInHeadphones: virtualMicHearInHeadphones)
             virtualMicError = nil
-            syncVirtualMicState()
-            refreshAudioDevices()
+            virtualMicPinnedManual = manualPin
             if probe.lc3Session?.active != true && sppPort12Available && liblc3Available {
-                startLC3Monitor(from: .studio)
+                probe.lc3Session?.startVirtualMicStream(
+                    monitorInHeadphones: virtualMicHearInHeadphones,
+                    outputDeviceID: virtualMicHearInHeadphones ? resolvedMonitorOutputDeviceID() : nil
+                )
+            } else if probe.lc3Session?.active == true {
+                probe.lc3Session?.setMonitorEnabled(
+                    virtualMicHearInHeadphones,
+                    outputDeviceID: virtualMicHearInHeadphones ? resolvedMonitorOutputDeviceID() : nil
+                )
             }
-            setToolbarStatus("Virtual Microphone “\(CoreAudioVirtualMic.aggregateName)” ready")
+            syncVirtualMicState()
+            syncLC3State()
+            refreshAudioDevices()
+            if manualPin {
+                setToolbarStatus("48 kHz Virtual Microphone active")
+            }
         } catch {
+            vm.stop()
             virtualMicError = error.localizedDescription
             syncVirtualMicState()
         }
     }
 
     func disableVirtualMic() {
+        stopWarmGraceTimer()
+        virtualMicPinnedManual = false
         probe?.virtualMic?.stop()
-        if probe?.lc3Session?.active == true && probe?.lc3Session?.mode == .monitoring {
-            probe?.lc3Session?.stop()
+        if let session = probe?.lc3Session, session.active, (session.mode == .virtualMic || session.mode == .monitoring) {
+            session.stop()
         }
         syncVirtualMicState()
         syncLC3State()
         refreshAudioDevices()
-        setToolbarStatus("Virtual Microphone disabled")
+        setToolbarStatus("48 kHz Virtual Microphone paused")
     }
 
     func setVirtualMicHearInHeadphones(_ enabled: Bool) {
         virtualMicHearInHeadphones = enabled
         probe?.virtualMic?.setHearInHeadphones(enabled)
+        if probe?.lc3Session?.active == true {
+            probe?.lc3Session?.setMonitorEnabled(
+                enabled,
+                outputDeviceID: enabled ? resolvedMonitorOutputDeviceID() : nil
+            )
+        }
         syncVirtualMicState()
+        syncLC3State()
     }
 
     func setVirtualMicAsMacDefaultInput() {
-        selectSystemAudio(uid: CoreAudioVirtualMic.aggregateUID, direction: .input)
+        selectSystemAudio(uid: CoreAudioVirtualMic.deviceUID, direction: .input)
+    }
+
+    /// One-click recovery when another app (e.g. Fast Talk) is holding legacy 16 kHz Bluetooth HFP.
+    func switchLegacyAppToHiFi() {
+        wireBackendCallbacks()
+        guard let vm = probe?.virtualMic else { return }
+        vm.refreshDriverStatus()
+        syncVirtualMicState()
+        guard vm.driverState.isUsable else {
+            selectedSection = .audio48k
+            installVirtualMicDriver()
+            return
+        }
+        promoteHiFiAsDefaultInput(scheduleReasserts: false)
+        setToolbarStatus("Mac input switched to “\(CoreAudioVirtualMic.deviceName)” — re-select in app if pinned", autoDismissSeconds: 5.0)
+    }
+
+    private func handleVirtualMicClientDemand(running: Bool, clients: [String]) {
+        virtualMicClientRunning = running
+        virtualMicClients = clients
+        guard bluetoothConnected, sppPort12Available, liblc3Available, driverState.isUsable, !handoffSuppressed else {
+            return
+        }
+        if running {
+            stopWarmGraceTimer()
+            if !virtualMicActive || probe?.lc3Session?.active != true {
+                // Only auto-start if legacy 16 kHz HFP isn't actively colliding.
+                let usage = PowerMonitor.usage(maxAge: 0.2)
+                if (usage["mic_input_running"] as? Bool) != true {
+                    enableVirtualMicUnchecked(manualPin: virtualMicPinnedManual)
+                }
+            }
+        } else {
+            if virtualMicPowerMode == .fastTalkInstant || virtualMicPinnedManual || virtualMicHearInHeadphones {
+                stopWarmGraceTimer()
+                return
+            }
+            if virtualMicActive && probe?.lc3Session?.active == true && probe?.lc3Session?.mode == .virtualMic {
+                beginWarmGraceCountdown(seconds: 30)
+            }
+        }
+    }
+
+    private func beginWarmGraceCountdown(seconds: Int) {
+        stopWarmGraceTimer()
+        virtualMicWarmSecondsRemaining = seconds
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] timer in
+            Task { @MainActor [weak self] in
+                guard let self else { timer.invalidate(); return }
+                if self.virtualMicClientRunning || self.virtualMicPowerMode == .fastTalkInstant || self.virtualMicPinnedManual || !self.virtualMicActive {
+                    self.stopWarmGraceTimer()
+                    return
+                }
+                if self.virtualMicWarmSecondsRemaining <= 1 {
+                    self.stopWarmGraceTimer()
+                    self.probe?.virtualMic?.stop()
+                    if self.probe?.lc3Session?.active == true && self.probe?.lc3Session?.mode == .virtualMic {
+                        self.probe?.lc3Session?.stop()
+                    }
+                    self.syncVirtualMicState()
+                    self.syncLC3State()
+                } else {
+                    self.virtualMicWarmSecondsRemaining -= 1
+                }
+            }
+        }
+        warmGraceTimer = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    private func stopWarmGraceTimer() {
+        warmGraceTimer?.invalidate()
+        warmGraceTimer = nil
+        virtualMicWarmSecondsRemaining = 0
+    }
+
+    private func maintainFastTalkInstantModeIfNeeded() {
+        guard virtualMicPowerMode == .fastTalkInstant,
+              bluetoothConnected,
+              sppPort12Available,
+              liblc3Available,
+              driverState.isUsable,
+              !handoffSuppressed,
+              !isMicActiveInOtherApp,
+              !busy else { return }
+        if !virtualMicActive || probe?.lc3Session?.active != true {
+            enableVirtualMicUnchecked(manualPin: false)
+        }
+    }
+
+    private func handleBluetoothBecameConnected() {
+        probe?.virtualMic?.refreshDriverStatus()
+        syncVirtualMicState()
+        if virtualMicAutoDefaultInput && driverState.isUsable {
+            promoteHiFiAsDefaultInput(scheduleReasserts: true)
+        }
+        maintainFastTalkInstantModeIfNeeded()
+    }
+
+    private func handleBluetoothBecameDisconnected() {
+        autoDefaultReassertTask?.cancel()
+        autoDefaultReassertTask = nil
+        stopWarmGraceTimer()
+        virtualMicPinnedManual = false
+        probe?.virtualMic?.stop()
+        if probe?.lc3Session?.active == true {
+            probe?.lc3Session?.stop()
+        }
+        restorePreviousDefaultInputIfNeeded()
+        syncVirtualMicState()
+        syncLC3State()
+    }
+
+    private func promoteHiFiAsDefaultInput(scheduleReasserts: Bool) {
+        refreshAudioDevices()
+        guard inputDevices.contains(where: { $0.uid == CoreAudioVirtualMic.deviceUID }) else { return }
+        if !selectedInputUID.isEmpty,
+           selectedInputUID != CoreAudioVirtualMic.deviceUID,
+           !isLegacyMicProUID(selectedInputUID) {
+            previousDefaultInputUID = selectedInputUID
+        }
+        if selectedInputUID != CoreAudioVirtualMic.deviceUID {
+            try? AudioRouting.select(uid: CoreAudioVirtualMic.deviceUID, direction: .input)
+            refreshAudioDevices()
+        }
+        guard scheduleReasserts else { return }
+        // macOS coreaudiod often auto-promotes Classic Bluetooth HFP 0.5-1.5s after connect;
+        // re-assert our 48 kHz Hi-Fi mic so AirPods Max never gets pulled into eSCO distortion.
+        autoDefaultReassertTask?.cancel()
+        autoDefaultReassertTask = Task { @MainActor [weak self] in
+            for delayNs in [UInt64(700_000_000), UInt64(1_600_000_000)] {
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard let self, !Task.isCancelled, self.bluetoothConnected, self.virtualMicAutoDefaultInput, self.driverState.isUsable else { return }
+                self.refreshAudioDevices()
+                if self.isLegacyMicProUID(self.selectedInputUID) {
+                    try? AudioRouting.select(uid: CoreAudioVirtualMic.deviceUID, direction: .input)
+                    self.refreshAudioDevices()
+                }
+            }
+        }
+    }
+
+    private func restorePreviousDefaultInputIfNeeded() {
+        refreshAudioDevices()
+        guard selectedInputUID == CoreAudioVirtualMic.deviceUID else { return }
+        if let prev = previousDefaultInputUID,
+           inputDevices.contains(where: { $0.uid == prev }) {
+            try? AudioRouting.select(uid: prev, direction: .input)
+            refreshAudioDevices()
+            return
+        }
+        if let builtIn = inputDevices.first(where: {
+            $0.uid != CoreAudioVirtualMic.deviceUID && !isLegacyMicProUID($0.uid) && $0.name.localizedCaseInsensitiveContains("MacBook")
+        }) ?? inputDevices.first(where: {
+            $0.uid != CoreAudioVirtualMic.deviceUID && !isLegacyMicProUID($0.uid)
+        }) {
+            try? AudioRouting.select(uid: builtIn.uid, direction: .input)
+            refreshAudioDevices()
+        }
+    }
+
+    func isLegacyMicProUID(_ uid: String) -> Bool {
+        guard let dev = inputDevices.first(where: { $0.uid == uid }) else { return false }
+        return dev.name.contains(DeviceConfig.serialSuffix) && dev.uid != CoreAudioVirtualMic.deviceUID
+    }
+
+    private static func isEffectivelyBlankWallpaper(_ image: NSImage) -> Bool {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return false }
+        let w = min(48, cg.width)
+        let h = min(48, cg.height)
+        guard w > 4, h > 4 else { return false }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &bytes,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minV = 255, maxV = 0
+        var rMin = 255, rMax = 0, gMin = 255, gMax = 0, bMin = 255, bMax = 0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            let r = Int(bytes[i]), g = Int(bytes[i + 1]), b = Int(bytes[i + 2])
+            let luma = (r + g + b) / 3
+            if luma < minV { minV = luma }
+            if luma > maxV { maxV = luma }
+            if r < rMin { rMin = r }; if r > rMax { rMax = r }
+            if g < gMin { gMin = g }; if g > gMax { gMax = g }
+            if b < bMin { bMin = b }; if b > bMax { bMax = b }
+        }
+        return (maxV - minV) < 10 && (rMax - rMin) < 10 && (gMax - gMin) < 10 && (bMax - bMin) < 10
     }
 
     func openSystemAudioPrivacySettings() {
@@ -1279,6 +1724,8 @@ final class MicProStore {
 
     private func executeGuardedAction(_ action: GuardedMicAction) {
         switch action {
+        case .enableVirtualMic:
+            enableVirtualMicUnchecked(manualPin: true)
         case .startLC3Monitor:
             startLC3MonitorUnchecked()
         case .startLC3Recording:
@@ -1762,7 +2209,8 @@ final class MicProStore {
                 )
                 self.aiGenerating = false
                 self.sourceImage = result.image
-                self.sourceImageName = "AI · \(prompt.prefix(24))"
+                let cleanTitle = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.sourceImageName = "AI · \(cleanTitle)"
                 self.einkFit = .contain
                 self.einkDither = true
                 self.einkSaturation = 1.35

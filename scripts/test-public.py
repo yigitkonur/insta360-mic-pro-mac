@@ -36,5 +36,5 @@ with tempfile.TemporaryDirectory(prefix='micpro-public-tests-') as temporary:
    break
  if '-plugin-path' not in extra_flags and Path('/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk').is_dir():
   extra_flags+=['-sdk','/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk']
- subprocess.run(['swiftc','-typecheck',*extra_flags,'-module-cache-path',str(folder/'cache'),*[str(p) for p in sorted((root/'Sources').glob('*.swift'))],'-framework','AppKit','-framework','AudioToolbox','-framework','AVFoundation','-framework','Carbon','-framework','Charts','-framework','CoreBluetooth','-framework','CoreAudio','-framework','IOBluetooth','-framework','ServiceManagement','-framework','SwiftUI'],check=True)
+ subprocess.run(['swiftc','-typecheck',*extra_flags,'-module-cache-path',str(folder/'cache'),*[str(p) for p in sorted((root/'Sources').glob('*.swift'))],'-framework','Accelerate','-framework','AppKit','-framework','AudioToolbox','-framework','AVFoundation','-framework','Carbon','-framework','Charts','-framework','CoreBluetooth','-framework','CoreAudio','-framework','IOBluetooth','-framework','ServiceManagement','-framework','SwiftUI'],check=True)
 print('PASS: checked '+', '.join(selected)+' and full-source typecheck')

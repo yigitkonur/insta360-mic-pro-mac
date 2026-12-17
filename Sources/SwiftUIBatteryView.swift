@@ -60,11 +60,12 @@ struct SwiftUIBatteryView: View {
         let segments = PowerInsights.segments(store.batteryHistory)
         guard let best = segments.filter({ $0.rate != nil }).max(by: { $0.duration < $1.duration }),
               let rate = best.rate else { return nil }
+        let modeLabel = best.mode.replacingOccurrences(of: "bluetooth", with: "Bluetooth", options: .caseInsensitive)
         let estHours = store.batteryPercent.map { Double($0) / max(0.5, rate) }
         if let hrs = estHours, hrs.isFinite, hrs > 0.2, hrs < 48 {
-            return String(format: "Avg %.1f%%/hr during %@ (~%.1f hrs remaining)", rate, best.mode.lowercased(), hrs)
+            return String(format: "Avg %.1f%%/hr during %@ (~%.1f hrs remaining)", rate, modeLabel, hrs)
         }
-        return String(format: "Avg %.1f%%/hr during %@", rate, best.mode.lowercased())
+        return String(format: "Avg %.1f%%/hr during %@", rate, modeLabel)
     }
 
     var body: some View {
@@ -79,6 +80,7 @@ struct SwiftUIBatteryView: View {
                                     .foregroundStyle(batteryTint(level: batt, charging: store.powerConnected))
                                 Text("\(batt)%")
                                     .font(.title2.weight(.semibold).monospacedDigit())
+                                    .contentTransition(.numericText())
                             }
                             Spacer()
                             Text(store.powerConnected ? "Charging" : (store.batteryIsPort10Live ? "Live Reading" : "Recent Reading"))
@@ -140,6 +142,8 @@ struct SwiftUIBatteryView: View {
 
             Section("Last 24 Hours") {
                 if hourlyBuckets.count >= 2 {
+                    let chartEnd = Date().addingTimeInterval(3600)
+                    let chartStart = Date().addingTimeInterval(-23 * 3600)
                     Chart(hourlyBuckets) { bucket in
                         if bucket.charging {
                             RectangleMark(
@@ -153,11 +157,13 @@ struct SwiftUIBatteryView: View {
 
                         BarMark(
                             x: .value("Time", bucket.hour, unit: .hour),
-                            y: .value("Battery", bucket.level)
+                            y: .value("Battery", bucket.level),
+                            width: .fixed(14)
                         )
                         .foregroundStyle(batteryTint(level: bucket.level, charging: bucket.charging))
                         .cornerRadius(3)
                     }
+                    .chartXScale(domain: chartStart...chartEnd)
                     .chartYScale(domain: 0...100)
                     .chartYAxis {
                         AxisMarks(values: [0, 50, 100]) { value in
@@ -180,19 +186,15 @@ struct SwiftUIBatteryView: View {
                     .padding(.vertical, 6)
                     .accessibilityLabel("Battery level over the last 24 hours, \(hourlyBuckets.count) hourly data points")
                 } else {
-                    HStack(spacing: 12) {
-                        Image(systemName: "chart.bar.xaxis")
-                            .font(.title2)
-                            .foregroundStyle(.tertiary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Collecting Battery History")
-                                .font(.subheadline.weight(.medium))
-                            Text("Hourly battery usage appears here automatically as you use Mic Pro with your Mac.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .foregroundStyle(.secondary)
+                        Text("Hourly usage chart builds automatically after 2+ hours of Bluetooth sessions.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 2)
                 }
             }
 
@@ -216,7 +218,7 @@ struct SwiftUIBatteryView: View {
 
             Section {
                 HStack {
-                    Text("Configure Launch at Login, keyboard shortcuts, AI Worker endpoint, and developer logs in App Settings.")
+                    Text("Configure Launch at Login, Fast Talk Instant Mode, keyboard shortcuts, AI artwork service, and logs in App Settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()

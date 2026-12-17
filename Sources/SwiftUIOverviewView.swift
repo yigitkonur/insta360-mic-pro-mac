@@ -3,6 +3,10 @@ import SwiftUI
 struct SwiftUIOverviewView: View {
     @Bindable var store: MicProStore
     @State private var showConnectionAdvanced = false
+    @State private var hoveringHero = false
+    @State private var flashBounceToken = 0
+    @State private var vibrateBounceToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canInteractTX: Bool {
         store.bluetoothConnected && store.primaryControlAvailable && store.port10Authorized && !store.lc3Active
@@ -70,21 +74,60 @@ struct SwiftUIOverviewView: View {
                 }
             }
 
-            if store.isMicActiveInOtherApp {
+            if store.virtualMicClientRunning && store.lc3Active {
                 Section {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "waveform.badge.checkmark")
+                            .font(.title3)
+                            .foregroundStyle(.green)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Streaming 48 kHz Hi-Fi to \(store.virtualMicClientsSummary)")
+                                .font(.subheadline.weight(.semibold))
+                            Text(
+                                store.isUsingBluetoothHeadphones
+                                    ? "Using clean Bluetooth ACL audio — your Bluetooth headphones stay distortion-free."
+                                    : "Full-bandwidth 48 kHz wireless voice is flowing through “\(CoreAudioVirtualMic.deviceName)”."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("HD Audio") {
+                            store.selectedSection = .audio48k
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .listRowBackground(Color.green.opacity(0.08))
+            } else if store.isMicActiveInOtherApp {
+                Section {
+                    HStack(spacing: 12) {
                         Image(systemName: "mic.badge.exclamationmark")
+                            .font(.title3)
                             .foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Microphone Active in \(store.activeMicClientSummary)")
-                                .font(.subheadline.weight(.medium))
-                            Text("Settings and E-Ink updates stay safe while you speak. Disruptive actions ask before pausing your live audio.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text("\(store.activeMicClientSummary) is using legacy 16 kHz Bluetooth")
+                                .font(.subheadline.weight(.semibold))
+                            Text(
+                                store.isUsingBluetoothHeadphones
+                                    ? "Legacy 16 kHz Bluetooth can distort AirPods & Bluetooth headphones. Switch to “\(CoreAudioVirtualMic.deviceName)” for clean 48 kHz audio."
+                                    : "Switch to “\(CoreAudioVirtualMic.deviceName)” for studio 48 kHz voice with zero receiver."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 8)
+                        Button(store.driverState.isUsable ? "Switch to 48 kHz" : "Install 48 kHz Mic") {
+                            store.switchLegacyAppToHiFi()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.small)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 4)
                 }
+                .listRowBackground(Color.orange.opacity(0.09))
             }
 
             if store.bluetoothConnected && store.port10Authorized, let common = store.txCommon {
@@ -96,6 +139,7 @@ struct SwiftUIOverviewView: View {
                             }
                             Text("\(common.gainDB >= 0 ? "+" : "")\(common.gainDB) dB")
                                 .font(.body.monospacedDigit().weight(.medium))
+                                .contentTransition(.numericText())
                                 .frame(width: 56, alignment: .trailing)
                             Stepper(
                                 "Input Gain",
@@ -111,38 +155,59 @@ struct SwiftUIOverviewView: View {
                             )
                             .labelsHidden()
                             .disabled(!canInteractTX || store.isFieldPending("gain_db"))
+                            .help("Adjust hardware transmitter microphone gain (-12 dB to +12 dB)")
                         }
                     } label: {
                         Text("Input Gain")
                     }
 
                     LabeledContent {
-                        HStack(spacing: 8) {
-                            if store.isFieldPending("noise_reduction") {
-                                ProgressView().controlSize(.mini)
-                            }
-                            Picker("Noise Canceling", selection: Binding(
-                                get: { common.noiseReduction },
-                                set: { val in
-                                    guard val != common.noiseReduction else { return }
-                                    store.setTXSetting(group: .txCommon, field: "noise_reduction", value: val)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            HStack(spacing: 8) {
+                                if store.isFieldPending("noise_reduction") {
+                                    ProgressView().controlSize(.mini)
                                 }
-                            )) {
-                                Text("Off").tag("off")
-                                Text("Low").tag("weak")
-                                Text("High").tag("strong")
+                                Picker("Noise Canceling", selection: Binding(
+                                    get: { common.noiseReduction },
+                                    set: { val in
+                                        guard val != common.noiseReduction else { return }
+                                        store.setTXSetting(group: .txCommon, field: "noise_reduction", value: val)
+                                    }
+                                )) {
+                                    Text("Off").tag("off")
+                                    Text("Low").tag("weak")
+                                    Text("High").tag("strong")
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 210)
+                                .disabled(!canInteractTX || store.isSuperPointingActive || store.isFieldPending("noise_reduction"))
+                                .help(
+                                    store.isSuperPointingActive
+                                        ? "Noise Canceling is managed automatically while Pickup Pattern is Directional (Super Pointing)"
+                                        : "Onboard DSP noise reduction strength"
+                                )
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 210)
-                            .disabled(!canInteractTX || store.isSuperPointingActive || store.isFieldPending("noise_reduction"))
+                            if store.isSuperPointingActive {
+                                Text("Managed automatically in Directional mode")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     } label: {
                         Text("Noise Canceling")
                     }
 
-                    LabeledContent("Voice Profile") {
+                    LabeledContent {
                         HStack(spacing: 6) {
+                            if store.activeProfileID == nil && store.pendingProfileID == nil {
+                                Text("Custom")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(.quaternary, in: Capsule())
+                            }
                             ForEach(AudioProfilePreset.all) { preset in
                                 let isActive = store.activeProfileID == preset.id
                                 let isPending = store.pendingProfileID == preset.id
@@ -168,24 +233,40 @@ struct SwiftUIOverviewView: View {
                                 .help(preset.subtitle)
                             }
                         }
+                    } label: {
+                        Text("Voice Profile")
                     }
                 }
             }
 
             Section("Audio Routing") {
-                Picker("Mac Input", selection: Binding(
-                    get: { store.selectedInputUID },
-                    set: { uid in
-                        guard !uid.isEmpty, uid != store.selectedInputUID else { return }
-                        store.selectSystemAudio(uid: uid, direction: .input)
-                    }
-                )) {
-                    ForEach(store.inputDevices) { dev in
-                        Text(dev.name).tag(dev.uid)
+                LabeledContent("Mac Input") {
+                    HStack(spacing: 8) {
+                        if store.driverState.isUsable && store.selectedInputUID != CoreAudioVirtualMic.deviceUID && store.bluetoothConnected {
+                            Button("Use 48 kHz Hi-Fi") {
+                                store.setVirtualMicAsMacDefaultInput()
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .tint(.accentColor)
+                            .help("Route Fast Talk, Zoom, and Mac apps through the glitch-free 48 kHz virtual microphone")
+                        }
+                        Picker("Mac Input", selection: Binding(
+                            get: { store.selectedInputUID },
+                            set: { uid in
+                                guard !uid.isEmpty, uid != store.selectedInputUID else { return }
+                                store.selectSystemAudio(uid: uid, direction: .input)
+                            }
+                        )) {
+                            ForEach(store.inputDevices) { dev in
+                                Text(dev.name).tag(dev.uid)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .disabled(store.busy || store.inputDevices.isEmpty)
                     }
                 }
-                .pickerStyle(.menu)
-                .disabled(store.busy || store.inputDevices.isEmpty)
 
                 Picker("Mac Output", selection: Binding(
                     get: { store.selectedOutputUID },
@@ -207,19 +288,24 @@ struct SwiftUIOverviewView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 10) {
                             Button {
+                                flashBounceToken &+= 1
                                 store.triggerBlink()
                             } label: {
                                 Label("Flash Status Lights", systemImage: "lightbulb.max.fill")
+                                    .symbolEffect(.bounce, value: flashBounceToken)
                             }
                             .disabled(store.busy || !store.primaryControlAvailable)
+                            .help("Flash the Mic Pro LED ring to spot it on your desk")
 
                             Button {
+                                vibrateBounceToken &+= 1
                                 store.triggerVibrate()
                             } label: {
                                 Label("Vibrate Cue", systemImage: "iphone.radiowaves.left.and.right")
+                                    .symbolEffect(.bounce, value: vibrateBounceToken)
                             }
                             .disabled(store.busy || !store.primaryControlAvailable)
-                            .help(store.isSuperPointingActive ? "Unavailable while directional Super Pointing is active" : "Trigger brief haptic pulse on transmitter")
+                            .help(store.isSuperPointingActive ? "Unavailable while directional Super Pointing is active" : "Trigger a brief haptic buzz on the transmitter")
 
                             Spacer()
 
@@ -232,6 +318,7 @@ struct SwiftUIOverviewView: View {
                             .pickerStyle(.segmented)
                             .controlSize(.small)
                             .frame(width: 136)
+                            .help("Number of status light flashes")
                         }
 
                         Divider()
@@ -282,25 +369,49 @@ struct SwiftUIOverviewView: View {
         }
     }
 
+    private var heroRingColor: Color {
+        if store.bluetoothConnected {
+            if store.txCommon?.mute == true || store.internalRecording { return .red.opacity(0.88) }
+            if store.lc3Active { return .accentColor.opacity(0.9) }
+            if store.isMicActiveInOtherApp { return .orange.opacity(0.85) }
+            return .green.opacity(0.75)
+        }
+        if store.usbVolumeName != nil { return .teal.opacity(0.8) }
+        return .secondary.opacity(0.3)
+    }
+
     private var heroHeader: some View {
         HStack(spacing: 20) {
-            ZStack(alignment: .bottomTrailing) {
-                MicHardwareSilhouetteView(
-                    preview: store.deviceVerifiedWallpaper,
-                    connected: store.bluetoothConnected || store.usbVolumeName != nil,
-                    recording: store.internalRecording,
-                    size: 108
-                )
-                if store.einkAutoSyncing {
-                    ProgressView()
-                        .controlSize(.small)
-                        .padding(5)
-                        .background(.ultraThinMaterial, in: Circle())
+            Button {
+                store.selectedSection = .eink
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    MicHardwareSilhouetteView(
+                        preview: store.deviceVerifiedWallpaper,
+                        connected: store.bluetoothConnected || store.usbVolumeName != nil,
+                        recording: store.internalRecording,
+                        size: 108,
+                        isBlankArtwork: store.deviceWallpaperIsBlank,
+                        ringAccent: heroRingColor,
+                        pulsing: store.lc3Active || store.internalRecording
+                    )
+                    .scaleEffect(hoveringHero && !reduceMotion ? 1.03 : 1.0)
+                    .animation(.snappy(duration: 0.2), value: hoveringHero)
+
+                    if store.einkAutoSyncing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .padding(5)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
                 }
             }
+            .buttonStyle(.plain)
+            .onHover { hoveringHero = $0 }
+            .help("Open E-Ink Studio to customize your Mic Pro screen")
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
                     Text("Insta360 Mic Pro")
                         .font(.title2.weight(.semibold))
                     if !store.serialSuffix.isEmpty {
@@ -310,6 +421,14 @@ struct SwiftUIOverviewView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(.quaternary, in: Capsule())
+                    }
+                    if store.bluetoothConnected {
+                        Text(store.audioPathBadgeText)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(audioPathBadgeColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(audioPathBadgeColor.opacity(0.14), in: Capsule())
                     }
                 }
 
@@ -345,12 +464,13 @@ struct SwiftUIOverviewView: View {
                         .tint(common.mute ? .red : .accentColor)
                         .controlSize(.small)
                         .disabled(!canInteractTX || mutePending)
+                        .help("Mute or unmute Mic Pro hardware (⇧⌘M)")
 
                         let recPending = store.isFieldPending("recording")
                         Toggle(isOn: Binding(
-                            get: { common.recording },
+                            get: { store.internalRecording },
                             set: { val in
-                                guard val != common.recording else { return }
+                                guard val != store.internalRecording else { return }
                                 store.setTXSetting(group: .txCommon, field: "recording", value: val ? "on" : "off")
                             }
                         )) {
@@ -358,16 +478,49 @@ struct SwiftUIOverviewView: View {
                                 if recPending {
                                     ProgressView().controlSize(.mini)
                                 } else {
-                                    Image(systemName: common.recording ? "record.circle.fill" : "record.circle")
+                                    Image(systemName: store.internalRecording ? "stop.circle.fill" : "record.circle")
                                 }
-                                Text(common.recording ? "Recording" : "Record Backup")
+                                Text(store.internalRecording ? "Stop Backup" : "Record Backup")
                             }
                         }
                         .toggleStyle(.button)
-                        .tint(common.recording ? .red : .accentColor)
+                        .tint(store.internalRecording ? .red : .accentColor)
                         .controlSize(.small)
                         .disabled(!canInteractTX || recPending)
-                    } else if !store.bluetoothConnected, store.usbVolumeName != nil {
+                        .help("Start or stop onboard internal backup recording (⇧⌘R)")
+
+                        Button {
+                            store.selectedSection = .audio48k
+                        } label: {
+                            Label("48 kHz Audio", systemImage: "waveform.badge.mic")
+                        }
+                        .controlSize(.small)
+                        .help("Open 48 kHz Virtual Microphone & Quality Comparison")
+
+                        Button {
+                            store.selectedSection = .eink
+                        } label: {
+                            Label("Customize E-Ink", systemImage: "photo.artframe")
+                        }
+                        .controlSize(.small)
+                        .help("Design and upload 6-color E-Ink screen artwork")
+                    } else if store.bluetoothConnected {
+                        Button {
+                            store.startPort10Authorize()
+                        } label: {
+                            Label("Unlock Controls", systemImage: "lock.open.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(store.port10Active || store.waitingForPowerButton)
+
+                        Button {
+                            store.selectedSection = .audio48k
+                        } label: {
+                            Label("48 kHz Audio", systemImage: "waveform.badge.mic")
+                        }
+                        .controlSize(.small)
+                    } else if store.usbVolumeName != nil {
                         Button {
                             store.recordingTransport = "usb"
                             store.selectedSection = .recordings
@@ -377,7 +530,7 @@ struct SwiftUIOverviewView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.teal)
                         .controlSize(.small)
-                    } else if !store.bluetoothConnected {
+                    } else {
                         Button {
                             if store.handoffSuppressed {
                                 store.toggleDeviceHandoff(from: .studio)
@@ -386,13 +539,12 @@ struct SwiftUIOverviewView: View {
                             }
                         } label: {
                             if store.bluetoothConnecting {
-                                HStack(spacing: 5) {
-                                    ProgressView()
-                                        .controlSize(.mini)
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.mini)
                                     Text("Connecting…")
                                 }
                             } else {
-                                Text(store.handoffSuppressed ? "Return to Mac" : "Connect Microphone")
+                                Label(store.handoffSuppressed ? "Return to Mac" : "Connect Bluetooth", systemImage: "bolt.horizontal.circle")
                             }
                         }
                         .buttonStyle(.borderedProminent)
@@ -403,32 +555,12 @@ struct SwiftUIOverviewView: View {
                             Button {
                                 store.openConnectTutorial(from: .studio)
                             } label: {
-                                Image(systemName: "questionmark.circle")
+                                Label("How to Connect", systemImage: "questionmark.circle")
                             }
-                            .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .help("How to power on and connect Mic Pro")
-                            .accessibilityLabel("Connection guide")
                         }
                     }
-
-                    Button {
-                        store.selectedSection = .audio48k
-                    } label: {
-                        Label(store.lc3Active ? "HD Monitor Live" : "HD Audio", systemImage: "headphones")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-
-                    Button {
-                        store.selectedSection = .eink
-                    } label: {
-                        Label("Customize E-Ink", systemImage: "photo.artframe")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
-                .padding(.top, 2)
             }
 
             Spacer(minLength: 0)
@@ -436,51 +568,62 @@ struct SwiftUIOverviewView: View {
         .padding(.vertical, 6)
     }
 
+    private var audioPathBadgeColor: Color {
+        if store.lc3Active && store.virtualMicActive {
+            return store.virtualMicClientRunning ? .green : .accentColor
+        }
+        if store.lc3Active { return .accentColor }
+        if store.isMicActiveInOtherApp { return .orange }
+        return store.driverState.isUsable ? .green : .secondary
+    }
+
     private var heroStatusColor: Color {
         if store.bluetoothConnected {
             if store.txCommon?.mute == true || store.internalRecording { return .red }
-            if store.lc3Active { return .blue }
+            if store.lc3Active { return .accentColor }
             if store.isMicActiveInOtherApp { return .orange }
             return .green
         }
         if store.usbVolumeName != nil { return .teal }
-        if store.bluetoothConnecting { return .blue }
-        return .secondary.opacity(0.45)
+        return .secondary.opacity(0.5)
     }
 
     private var heroStatusTextColor: Color {
         if store.bluetoothConnected && (store.txCommon?.mute == true || store.internalRecording) {
             return .red
         }
-        if !store.bluetoothConnected && store.bluetoothConnecting {
-            return .accentColor
-        }
+        if store.isMicActiveInOtherApp { return .orange }
         return .secondary
     }
 
     private var heroStatusSummary: String {
-        if store.bluetoothConnected {
-            var parts: [String] = []
-            if store.txCommon?.mute == true {
-                parts.append("Microphone Muted")
-            } else if store.internalRecording {
-                parts.append("Recording on Device")
-            } else if store.lc3Active {
-                parts.append("48 kHz HD Audio Active")
+        if !store.bluetoothConnected {
+            if let usb = store.usbVolumeName { return "Connected via USB-C (\(usb))" }
+            return store.handoffSuppressed ? "Switched to Phone" : "Disconnected — Turn on Mic Pro to connect"
+        }
+        var parts: [String] = []
+        if store.txCommon?.mute == true {
+            parts.append("Muted")
+        } else if store.internalRecording {
+            parts.append("Recording Backup on Device")
+        } else if store.lc3Active && store.virtualMicActive {
+            if store.virtualMicClientRunning {
+                parts.append("48 kHz Live in \(store.virtualMicClientsSummary)")
+            } else if store.virtualMicWarmSecondsRemaining > 0 {
+                parts.append("48 kHz Warm (\(store.virtualMicWarmSecondsRemaining)s)")
             } else {
-                parts.append("Connected")
+                parts.append("48 kHz Instant Warm")
             }
-            if let batt = store.batteryPercent {
-                parts.append(store.powerConnected ? "Charging \(batt)%" : "\(batt)% Battery")
-            }
-            return parts.joined(separator: " · ")
+        } else if store.lc3Active {
+            parts.append("48 kHz Live Monitor Active")
+        } else if store.isMicActiveInOtherApp {
+            parts.append("Legacy 16 kHz Active in \(store.activeMicClientSummary)")
+        } else {
+            parts.append("Connected")
         }
-        if let usb = store.usbVolumeName {
-            return "USB-C Drive Mounted (\(usb)) · Wireless audio paused while plugged in"
+        if let batt = store.batteryPercent {
+            parts.append(store.powerConnected ? "\(batt)% · Charging" : "\(batt)% Battery")
         }
-        if store.bluetoothConnecting {
-            return "Connecting to Mic Pro over Bluetooth…"
-        }
-        return store.handoffSuppressed ? "Paused for Phone Use" : "Disconnected"
+        return parts.joined(separator: " · ")
     }
 }

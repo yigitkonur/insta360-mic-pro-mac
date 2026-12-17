@@ -188,14 +188,24 @@ struct MicProStudioRootView: View {
         let battText = store.batteryPercent.map { "\($0)%" } ?? "Connected"
         if store.txCommon?.mute == true { return "\(battText) · Muted" }
         if store.internalRecording { return "\(battText) · Recording" }
+        if store.lc3Active && store.virtualMicActive {
+            return store.virtualMicClientRunning ? "\(battText) · 48 kHz Live" : "\(battText) · 48 kHz Warm"
+        }
         if store.lc3Active { return "\(battText) · HD Live" }
-        if store.isMicActiveInOtherApp { return "\(battText) · Mic Active" }
-        return "\(battText) · \(store.port10Authorized ? "Ready" : "Locked")"
+        if store.isMicActiveInOtherApp { return "\(battText) · 16 kHz Active" }
+        return "\(battText) · \(store.driverState.isUsable ? "48 kHz Ready" : (store.port10Authorized ? "Ready" : "Locked"))"
     }
 
     @ViewBuilder
     private func sidebarBadge(for section: StudioSection) -> some View {
         switch section {
+        case .audio48k where store.lc3Active && store.virtualMicActive:
+            Text(store.virtualMicClientRunning ? "48K LIVE" : (store.virtualMicWarmSecondsRemaining > 0 ? "WARM \(store.virtualMicWarmSecondsRemaining)s" : "48K"))
+                .font(.caption2.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(store.virtualMicClientRunning ? Color.green : Color.accentColor, in: Capsule())
         case .audio48k where store.lc3Active:
             Text("LIVE")
                 .font(.caption2.weight(.bold))
@@ -204,9 +214,12 @@ struct MicProStudioRootView: View {
                 .padding(.vertical, 2)
                 .background(store.lc3Mode == .recording ? Color.red : Color.green, in: Capsule())
         case .audio48k where store.isMicActiveInOtherApp:
-            Image(systemName: "mic.badge.exclamationmark")
-                .font(.caption2)
+            Text("16K")
+                .font(.caption2.weight(.bold))
                 .foregroundStyle(.orange)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Color.orange.opacity(0.16), in: Capsule())
         case .settings where store.bluetoothConnected && !store.port10Authorized:
             Image(systemName: "lock.fill")
                 .font(.caption2)
