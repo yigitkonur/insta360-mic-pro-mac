@@ -153,7 +153,7 @@ struct SwiftUIEInkStudioView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 176)
+                .fixedSize()
             }
 
             VStack(spacing: 3) {
@@ -389,7 +389,7 @@ struct SwiftUIEInkStudioView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .controlSize(.small)
-            .frame(width: 140)
+            .fixedSize()
             .onChange(of: store.einkFit) { _, _ in
                 showingOnDeviceComparison = false
                 store.rerenderWallpaper()
@@ -425,7 +425,7 @@ struct SwiftUIEInkStudioView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 186)
+                .fixedSize()
 
                 if badgeSubMode == 0 {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -507,6 +507,7 @@ struct SwiftUIEInkStudioView: View {
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
             }
             .buttonStyle(.plain)
+            .help("Import an image from your Mac")
 
             if store.libraryAssets.isEmpty {
                 Text("No saved images yet. Import a PNG/JPEG or drop one onto the canvas.")

@@ -106,7 +106,7 @@ struct SwiftUIAudioComparisonView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 244)
+                .fixedSize()
                 .disabled(studio.phase.isRunning)
             }
 
@@ -140,7 +140,7 @@ struct SwiftUIAudioComparisonView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 90)
+                .fixedSize()
                 .disabled(studio.phase.isRunning)
 
                 if studio.phase.isRunning {
@@ -448,7 +448,7 @@ private struct ABPlaybackCardView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 248)
+                .fixedSize()
             }
 
             // Interactive Dual-Track Waveform Scrubber

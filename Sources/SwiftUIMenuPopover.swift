@@ -454,7 +454,7 @@ struct MicProMenuBarView: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(width: 156)
+                .fixedSize()
                 .disabled(!canInteractTX || store.isSuperPointingActive || store.isFieldPending("noise_reduction"))
             }
         }
@@ -642,7 +642,7 @@ struct MicProMenuBarView: View {
                         .labelsHidden()
                         .pickerStyle(.segmented)
                         .controlSize(.small)
-                        .frame(width: 174)
+                        .fixedSize()
                         .disabled(!canInteractTX || store.isFieldPending("tone"))
                     }
 

@@ -47,7 +47,7 @@ struct SwiftUIAudio48kView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 236)
+                .fixedSize()
             }
         }
         .onAppear {
@@ -156,6 +156,7 @@ struct SwiftUIAudio48kView: View {
                             .buttonStyle(.plain)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .help("Hide clip player")
                         }
                     }
                 }
@@ -175,7 +176,7 @@ struct SwiftUIAudio48kView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
-                        .frame(width: 230)
+                        .fixedSize()
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Activation")

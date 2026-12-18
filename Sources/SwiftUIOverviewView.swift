@@ -69,6 +69,7 @@ struct SwiftUIOverviewView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
+                        .help("Dismiss error")
                         .accessibilityLabel("Dismiss error")
                     }
                 }
@@ -132,7 +133,7 @@ struct SwiftUIOverviewView: View {
                                 }
                                 .labelsHidden()
                                 .pickerStyle(.segmented)
-                                .frame(width: 210)
+                                .fixedSize()
                                 .disabled(!canInteractTX || store.isSuperPointingActive || store.isFieldPending("noise_reduction"))
                                 .help(
                                     store.isSuperPointingActive
@@ -270,7 +271,7 @@ struct SwiftUIOverviewView: View {
                             .labelsHidden()
                             .pickerStyle(.segmented)
                             .controlSize(.small)
-                            .frame(width: 136)
+                            .fixedSize()
                             .help("Number of status light flashes")
                         }
 

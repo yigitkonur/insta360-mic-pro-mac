@@ -152,6 +152,13 @@ final class CoreAudioVirtualMic {
         return nil
     }
 
+    nonisolated static func shortVersion(at url: URL) -> String? {
+        let plistURL = url.appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plistURL) else { return nil }
+        let short = (dict["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (short?.isEmpty == false) ? short : nil
+    }
+
     nonisolated static func bundleVersion(at url: URL) -> String? {
         let plistURL = url.appendingPathComponent("Contents/Info.plist")
         guard let dict = NSDictionary(contentsOf: plistURL) else { return nil }
@@ -194,7 +201,10 @@ final class CoreAudioVirtualMic {
         let installedURL = URL(fileURLWithPath: Self.installedDriverPath)
         let existsOnDisk = FileManager.default.fileExists(atPath: Self.installedDriverPath)
         let installedVer = existsOnDisk ? (Self.bundleVersion(at: installedURL) ?? "1.0.0") : nil
-        let bundledVer = Self.bundledDriverURL.flatMap { Self.bundleVersion(at: $0) }
+        let installedShort = existsOnDisk ? Self.shortVersion(at: installedURL) : nil
+        let bundledURL = Self.bundledDriverURL
+        let bundledVer = bundledURL.flatMap { Self.bundleVersion(at: $0) }
+        let bundledShort = bundledURL.flatMap { Self.shortVersion(at: $0) }
         let micID = publicMicDeviceID
         let feederID = hiddenFeederDeviceID
         let loaded = (micID != kAudioObjectUnknown && feederID != kAudioObjectUnknown)
@@ -204,8 +214,8 @@ final class CoreAudioVirtualMic {
             nextState = .notInstalled
         } else if !loaded {
             nextState = .installedNeedsReload(version: installedVer ?? "1.0.0")
-        } else if let inst = installedVer, let bund = bundledVer, inst != bund {
-            nextState = .updateAvailable(installed: inst, bundled: bund)
+        } else if let instShort = installedShort, let bundShort = bundledShort, instShort != bundShort {
+            nextState = .updateAvailable(installed: installedVer ?? instShort, bundled: bundledVer ?? bundShort)
         } else {
             nextState = .ready(version: installedVer ?? bundledVer ?? AppVersion.version)
         }

@@ -156,7 +156,7 @@ struct SwiftUISettingsView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.segmented)
-                            .frame(width: 210)
+                            .fixedSize()
                             .disabled(!canWrite || store.isSuperPointingActive || store.isFieldPending("noise_reduction"))
                         }
                     } label: {
@@ -182,7 +182,7 @@ struct SwiftUISettingsView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.segmented)
-                            .frame(width: 210)
+                            .fixedSize()
                             .disabled(!canWrite || store.isFieldPending("tone"))
                         }
                     } label: {
@@ -240,7 +240,7 @@ struct SwiftUISettingsView: View {
                                 }
                                 .labelsHidden()
                                 .pickerStyle(.segmented)
-                                .frame(width: 210)
+                                .fixedSize()
                                 .disabled(!canWrite || store.isFieldPending("auto_gain"))
                             }
                         } label: {
