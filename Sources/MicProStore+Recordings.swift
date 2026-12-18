@@ -43,14 +43,27 @@ extension MicProStore {
         dispatchBluetoothRecordingRequest(id: id, fileID: fid, fragment: row.fragment)
     }
 
-    /// Waits briefly (up to 3s) if a short background telemetry poll or Port 10 command is finishing,
-    /// then dispatches the Bluetooth recording list/download cleanly instead of failing with a transient "busy".
+    /// Yields idle 48 kHz warm standby if active, waits briefly (up to 3s) for any prior control
+    /// transaction to finish, then dispatches the Bluetooth recording list/download cleanly.
     private func dispatchBluetoothRecordingRequest(id: String, fileID: UInt32?, fragment: UInt16?) {
         Task { @MainActor [weak self] in
             guard let self, let probe = self.probe else { return }
+            if self.audioActivityState.isExternalCaptureActive {
+                self.recordingRequestID = nil
+                self.recordingTransferActive = false
+                self.isScanningRecordingList = false
+                let msg = "Pause recording in \(self.audioActivityState.activeClientsSummary) before transferring files over Bluetooth."
+                self.recordingScanError = msg
+                self.recordingsStatus = msg
+                return
+            }
+            if self.controlPolicy.heavyTransferShouldYieldWarmStream {
+                self.yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 30.0)
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
             for _ in 0..<30 {
                 if self.recordingRequestID != id { return }
-                if !probe.deviceTransactionBusy { break }
+                if !probe.controlTransactionBusy { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             guard self.recordingRequestID == id else { return }

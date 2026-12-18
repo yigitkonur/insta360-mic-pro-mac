@@ -449,9 +449,14 @@ final class LC3LiveMeterModel {
     var frames: Int = 0
     var crcErrors: Int = 0
     var decodeErrors: Int = 0
+    var plcFrames: Int = 0
+    var ringFillMs: Double = 0
+    var ringDriftPPM: Double = 0
+    var ringUnderruns: Int = 0
+    var ringOverrunTrims: Int = 0
     var elapsed: TimeInterval = 0
 
-    func update(from session: LC3AudioSession) {
+    func update(from session: LC3AudioSession, ringHealth: RingHealthSnapshot? = nil) {
         let nextElapsed = session.elapsedSeconds
         if abs(elapsed - nextElapsed) >= 0.05 || (nextElapsed == 0 && elapsed != 0) {
             elapsed = nextElapsed
@@ -460,6 +465,21 @@ final class LC3LiveMeterModel {
         if frames != session.frameCount { frames = session.frameCount }
         if crcErrors != session.crcErrors { crcErrors = session.crcErrors }
         if decodeErrors != session.decodeErrors { decodeErrors = session.decodeErrors }
+        if plcFrames != session.plcFrames { plcFrames = session.plcFrames }
+        if let h = ringHealth {
+            let roundedFill = (h.fillMilliseconds * 10).rounded() / 10
+            if abs(ringFillMs - roundedFill) >= 0.5 || (roundedFill == 0 && ringFillMs != 0) {
+                ringFillMs = roundedFill
+            }
+            if abs(ringDriftPPM - h.estimatedDriftPPM) >= 0.5 || (h.estimatedDriftPPM == 0 && ringDriftPPM != 0) {
+                ringDriftPPM = h.estimatedDriftPPM
+            }
+            if ringUnderruns != h.underrunCount { ringUnderruns = h.underrunCount }
+            if ringOverrunTrims != h.overrunTrimCount { ringOverrunTrims = h.overrunTrimCount }
+        } else if !session.active {
+            if ringFillMs != 0 { ringFillMs = 0 }
+            if ringDriftPPM != 0 { ringDriftPPM = 0 }
+        }
         if abs(rmsDB - session.latestRMSDB) >= 0.1 || (session.latestRMSDB <= -119 && rmsDB > -119) {
             rmsDB = session.latestRMSDB
         }

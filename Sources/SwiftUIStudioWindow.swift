@@ -125,10 +125,27 @@ struct MicProStudioRootView: View {
             parts.append("Muted")
         } else if store.internalRecording {
             parts.append("Recording on Device")
-        } else if store.lc3Active {
-            parts.append("48 kHz HD Live")
         } else {
-            parts.append("Connected")
+            switch store.audioActivityState {
+            case .liveInApps(let clients):
+                let appLabel = clients.first ?? "App"
+                parts.append("48 kHz Live (\(appLabel))")
+            case .localAudition(let monitoring, let recordingClip):
+                if recordingClip { parts.append("Recording 48 kHz") }
+                else if monitoring { parts.append("48 kHz Listening") }
+                else { parts.append("48 kHz Active") }
+            case .warmStandby:
+                parts.append("48 kHz Ready")
+            case .legacy16kInApps(let clients):
+                let appLabel = clients.first ?? "App"
+                parts.append("16 kHz Legacy (\(appLabel))")
+            case .idle:
+                if store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused {
+                    parts.append("48 kHz Paused")
+                } else {
+                    parts.append("Connected")
+                }
+            }
         }
         if let batt = store.batteryPercent {
             parts.append(store.powerConnected ? "Charging \(batt)%" : "\(batt)%")
@@ -195,6 +212,9 @@ struct MicProStudioRootView: View {
             return store.virtualMicClientRunning ? "\(battText) · 48 kHz Live" : "\(battText) · 48 kHz Warm"
         }
         if store.lc3Active { return "\(battText) · HD Live" }
+        if store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused {
+            return "\(battText) · 48 kHz Paused"
+        }
         if store.isMicActiveInOtherApp { return "\(battText) · 16 kHz Active" }
         return "\(battText) · \(store.driverState.isUsable ? "48 kHz Ready" : (store.port10Authorized ? "Ready" : "Locked"))"
     }

@@ -30,6 +30,7 @@ extension Probe {
             if (usage["mic_input_running"] as? Bool) == true { return }
         }
         guard !handoffSuppressed, !deviceTransactionBusy, !userCommandLaneBusy,
+              port10Session?.hasWarmChannel != true,
               Date().timeIntervalSince(lastTelemetryAttempt) >= (force ? 5 : 30), primaryControlAvailable,
               !bluetoothOperation, pulseWorkflow == nil, serialPulse == nil, settingsPhase == nil, pending.isEmpty,
               peripheral == nil, central?.isScanning != true else { return }

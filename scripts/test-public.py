@@ -14,7 +14,7 @@ jobs={
  'DiscoveryObserver':['DeviceConfig','DiscoveryObservationModel'],
  'Sidebar':['SidebarPresentation','EdgeDockIntent','DockMicAction','EdgeDockLayout'],
  'Transfers':['Protocol','WallpaperReadPlan','RecordingTransfers','RecordingListPlan','RecordingSpool','RecordingDownloadPlan'],
- 'LC3Audio':['Protocol','WallpaperReadPlan','LC3AudioCodec','TXSettingsCodec','AudioRouting','LockFreeAudioRing'],
+ 'LC3Audio':['Protocol','WallpaperReadPlan','LC3AudioCodec','TXSettingsCodec','AudioRouting','LockFreeAudioRing','MicControlCoordination'],
 }
 with tempfile.TemporaryDirectory(prefix='micpro-public-tests-') as temporary:
  folder=Path(temporary);config=folder/'fixture.json'

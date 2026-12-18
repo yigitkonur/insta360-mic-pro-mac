@@ -9,7 +9,7 @@ struct SwiftUIOverviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canInteractTX: Bool {
-        store.bluetoothConnected && store.primaryControlAvailable && store.port10Authorized && !store.lc3Active
+        store.canEditTXSettings
     }
 
     var body: some View {
@@ -74,60 +74,12 @@ struct SwiftUIOverviewView: View {
                 }
             }
 
-            if store.virtualMicClientRunning && store.lc3Active {
+            if store.micControlBanner != .none {
+                let banner = SwiftUIMicLockBanner(store: store, compact: false)
                 Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "waveform.badge.checkmark")
-                            .font(.title3)
-                            .foregroundStyle(.green)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Streaming 48 kHz Hi-Fi to \(store.virtualMicClientsSummary)")
-                                .font(.subheadline.weight(.semibold))
-                            Text(
-                                store.isUsingBluetoothHeadphones
-                                    ? "Using clean Bluetooth ACL audio — your Bluetooth headphones stay distortion-free."
-                                    : "Full-bandwidth 48 kHz wireless voice is flowing through “\(CoreAudioVirtualMic.deviceName)”."
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("HD Audio") {
-                            store.selectedSection = .audio48k
-                        }
-                        .controlSize(.small)
-                    }
-                    .padding(.vertical, 4)
+                    banner
                 }
-                .listRowBackground(Color.green.opacity(0.08))
-            } else if store.isMicActiveInOtherApp {
-                Section {
-                    HStack(spacing: 12) {
-                        Image(systemName: "mic.badge.exclamationmark")
-                            .font(.title3)
-                            .foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(store.activeMicClientSummary) is using legacy 16 kHz Bluetooth")
-                                .font(.subheadline.weight(.semibold))
-                            Text(
-                                store.isUsingBluetoothHeadphones
-                                    ? "Legacy 16 kHz Bluetooth can distort AirPods & Bluetooth headphones. Switch to “\(CoreAudioVirtualMic.deviceName)” for clean 48 kHz audio."
-                                    : "Switch to “\(CoreAudioVirtualMic.deviceName)” for studio 48 kHz voice with zero receiver."
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        Button(store.driverState.isUsable ? "Switch to 48 kHz" : "Install 48 kHz Mic") {
-                            store.switchLegacyAppToHiFi()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                        .controlSize(.small)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .listRowBackground(Color.orange.opacity(0.09))
+                .listRowBackground((banner.tintColor ?? Color.clear).opacity(0.08))
             }
 
             if store.bluetoothConnected && store.port10Authorized, let common = store.txCommon {
@@ -617,6 +569,8 @@ struct SwiftUIOverviewView: View {
             }
         } else if store.lc3Active {
             parts.append("48 kHz Live Monitor Active")
+        } else if store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused {
+            parts.append("48 kHz Paused")
         } else if store.isMicActiveInOtherApp {
             parts.append("Legacy 16 kHz Active in \(store.activeMicClientSummary)")
         } else {

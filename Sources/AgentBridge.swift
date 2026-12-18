@@ -40,7 +40,7 @@ extension Probe {
     }
     func agentStatus() -> [String: Any] {
         refreshBatteryDisplay()
-        var result: [String: Any] = ["version":AppVersion.version,"build":AppVersion.build,"revision":AppVersion.revision,"ok": true, "busy": deviceTransactionBusy, "audio_connected": SystemBattery.device()?.isConnected() == true,
+        var result: [String: Any] = ["version":AppVersion.version,"build":AppVersion.build,"revision":AppVersion.revision,"ok": true, "busy": deviceTransactionBusy, "control_busy": controlTransactionBusy, "audio_connected": SystemBattery.device()?.isConnected() == true,
                 "control_ready": !handoffSuppressed && authorized && moreSettings != nil, "battery_percent": batteryLevel as Any? ?? NSNull(),
                 "battery_is_cached": batteryIsCached, "settings_restored": pulseWorkflow?.restored as Any? ?? NSNull()]
         result["edge_dock"] = ["enabled":edgeDock?.enabled == true,"revealed":edgeDock?.revealed == true,"always_visible":edgeDock?.always == true,"compact":edgeDock?.compact == true,"position_fraction":edgeDock?.position ?? 0.6]
@@ -87,7 +87,17 @@ extension Probe {
         result["internal_recording_read_at"] = lastInternalRecordingAt.map { $0.formatted(.iso8601) as Any } ?? NSNull()
         result["internal_recording_is_stale"] = currentRecording == nil
         if lc3Session == nil { lc3Session = LC3AudioSession(probe: self) }
-        result["lc3_48khz"] = lc3Session?.statusSnapshot() ?? ["active": false, "liblc3_available": DynamicLC3Decoder.availableLibraryPath != nil]
+        var lc3Snap = lc3Session?.statusSnapshot() ?? ["active": false, "liblc3_available": DynamicLC3Decoder.availableLibraryPath != nil]
+        if let health = virtualMic?.ringHealth {
+            lc3Snap["ring_health"] = [
+                "fill_samples": health.fillSamples,
+                "fill_ms": (health.fillMilliseconds * 10).rounded() / 10,
+                "drift_ppm": health.estimatedDriftPPM,
+                "underruns": health.underrunCount,
+                "overrun_trims": health.overrunTrimCount,
+            ]
+        }
+        result["lc3_48khz"] = lc3Snap
         if let c = latestCommon, let decoded = try? TXSettingsCodec.decode(group: .txCommon, data: c) {
             result["tx_common"] = decoded
         }
@@ -299,6 +309,15 @@ extension Probe {
             else if action == "lc3-status" {
                 if lc3Session == nil { lc3Session = LC3AudioSession(probe: self) }
                 var snap = lc3Session?.statusSnapshot() ?? [:]
+                if let health = virtualMic?.ringHealth {
+                    snap["ring_health"] = [
+                        "fill_samples": health.fillSamples,
+                        "fill_ms": (health.fillMilliseconds * 10).rounded() / 10,
+                        "drift_ppm": health.estimatedDriftPPM,
+                        "underruns": health.underrunCount,
+                        "overrun_trims": health.overrunTrimCount,
+                    ]
+                }
                 snap["ok"] = true
                 agentReply(id, snap)
             }

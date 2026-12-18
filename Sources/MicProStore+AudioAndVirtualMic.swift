@@ -23,8 +23,9 @@ extension MicProStore {
         if let rawB13 = session.lastBatteryPercent {
             setIfChanged(\.sppTelemetryByte13, Int(rawB13))
         }
-        // Push 18 Hz live meter telemetry into isolated leaf model (avoids invalidating full Form/Popover).
-        liveMeter.update(from: session)
+        // Push 18 Hz live meter & lock-free ring buffer health telemetry into isolated leaf model
+        // (avoids invalidating full Form/Popover).
+        liveMeter.update(from: session, ringHealth: probe?.virtualMic?.ringHealth)
 
         if (session.active && session.mode == .recording && session.targetDuration != nil) ||
            (session.overlayRecordingActive && session.overlayTargetDuration != nil) {
@@ -35,6 +36,9 @@ extension MicProStore {
         // (avoids duplicating the exact same message in both toolbar and Signal Level card).
         if let err = session.lastError, err != lc3LastError, selectedSection != .audio48k {
             setToolbarStatus(err, autoDismissSeconds: 4.5)
+        } else if session.active && session.frameCount > 0 && session.lastError == nil,
+                  let prevErr = lc3LastError, toolbarStatusText == prevErr {
+            toolbarStatusText = nil
         }
         setIfChanged(\.lc3LastError, session.lastError)
 
@@ -143,6 +147,8 @@ extension MicProStore {
 
     func setVirtualMicPowerMode(_ mode: VirtualMicPowerMode) {
         virtualMicPowerMode = mode
+        virtualMicManuallyPaused = false
+        settingsEditLeaseUntil = nil
         if mode == .fastTalkInstant {
             stopWarmGraceTimer()
             maintainFastTalkInstantModeIfNeeded()
@@ -180,6 +186,7 @@ extension MicProStore {
         guard let probe = probe, let vm = probe.virtualMic else { return }
         wireBackendCallbacks()
         stopWarmGraceTimer()
+        virtualMicManuallyPaused = false
         do {
             try vm.start(hearInHeadphones: virtualMicHearInHeadphones)
             virtualMicError = nil
@@ -208,9 +215,12 @@ extension MicProStore {
         }
     }
 
-    func disableVirtualMic() {
+    func disableVirtualMic(userInitiated: Bool = true) {
         stopWarmGraceTimer()
         virtualMicPinnedManual = false
+        if userInitiated {
+            virtualMicManuallyPaused = true
+        }
         probe?.virtualMic?.stop()
         if let session = probe?.lc3Session, session.active, (session.mode == .virtualMic || session.mode == .monitoring) {
             session.stop()
@@ -218,7 +228,34 @@ extension MicProStore {
         syncVirtualMicState()
         syncLC3State()
         refreshAudioDevices()
-        setToolbarStatus("48 kHz Virtual Microphone paused")
+        if userInitiated {
+            setToolbarStatus("48 kHz Virtual Microphone paused")
+        }
+    }
+
+    /// Resumes 48 kHz Virtual Microphone after a user pause (e.g., from Fast Talk Instant banner).
+    func resumeVirtualMicAfterPause() {
+        virtualMicManuallyPaused = false
+        settingsEditLeaseUntil = nil
+        if virtualMicPowerMode == .fastTalkInstant {
+            maintainFastTalkInstantModeIfNeeded()
+        } else {
+            enableVirtualMic(from: .studio, manualPin: false)
+        }
+    }
+
+    /// Briefly yields an idle warm 48 kHz stream (Smart Ready grace or Fast Talk Instant standby)
+    /// and holds a sliding lease so consecutive settings/E-Ink/Recording operations finish uninterrupted.
+    func yieldIdleWarmStreamForBluetoothControl(leaseSeconds: TimeInterval = 6.0) {
+        settingsEditLeaseUntil = Date().addingTimeInterval(leaseSeconds)
+        guard audioActivityState.isIdleWarmStandby else { return }
+        stopWarmGraceTimer()
+        probe?.virtualMic?.stop()
+        if let session = probe?.lc3Session, session.active, session.mode == .virtualMic {
+            session.stop()
+        }
+        syncVirtualMicState()
+        syncLC3State()
     }
 
     func setVirtualMicHearInHeadphones(_ enabled: Bool) {
@@ -261,6 +298,11 @@ extension MicProStore {
         }
         if running {
             stopWarmGraceTimer()
+            // Instant preemption: if an app starts recording while only an idle post-edit cooldown
+            // is ticking (no active Port 10 write in flight), cancel the lease and wake 48 kHz immediately.
+            if !settingWriteInFlight && !busy {
+                settingsEditLeaseUntil = nil
+            }
             if !virtualMicActive || probe?.lc3Session?.active != true {
                 // Only auto-start if legacy 16 kHz HFP isn't actively colliding.
                 let usage = PowerMonitor.usage(maxAge: 0.2)
@@ -311,20 +353,29 @@ extension MicProStore {
     }
 
     func maintainFastTalkInstantModeIfNeeded() {
-        guard virtualMicPowerMode == .fastTalkInstant,
-              bluetoothConnected,
+        let shouldWakeForActiveClient = virtualMicClientRunning
+            && bluetoothConnected
+            && !virtualMicManuallyPaused
+            && !isInSettingsEditLease
+            && !busy
+        let shouldWake = controlPolicy.shouldMaintainFastTalkInstant || shouldWakeForActiveClient
+        guard shouldWake,
               sppPort12Available,
               liblc3Available,
               driverState.isUsable,
-              !handoffSuppressed,
-              !isMicActiveInOtherApp,
-              !busy else { return }
+              !handoffSuppressed else { return }
         if !virtualMicActive || probe?.lc3Session?.active != true {
-            enableVirtualMicUnchecked(manualPin: false)
+            let usage = PowerMonitor.usage(maxAge: 0.2)
+            if (usage["mic_input_running"] as? Bool) != true {
+                enableVirtualMicUnchecked(manualPin: virtualMicPinnedManual)
+            }
         }
     }
 
     func handleBluetoothBecameConnected() {
+        virtualMicManuallyPaused = false
+        settingsEditLeaseUntil = nil
+        concurrentPort10Allowed = true
         probe?.virtualMic?.refreshDriverStatus()
         syncVirtualMicState()
         if virtualMicAutoDefaultInput && driverState.isUsable {
@@ -337,6 +388,8 @@ extension MicProStore {
         setAutoDefaultReassertTask(nil)
         stopWarmGraceTimer()
         virtualMicPinnedManual = false
+        virtualMicManuallyPaused = false
+        settingsEditLeaseUntil = nil
         probe?.virtualMic?.stop()
         if probe?.lc3Session?.active == true {
             probe?.lc3Session?.stop()

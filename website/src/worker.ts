@@ -7,13 +7,13 @@ const RELEASES_LATEST_URL = `https://github.com/${REPO}/releases/latest`;
 const ALLOWED_DMG_PREFIX = `https://github.com/${REPO}/releases/download/`;
 
 const FALLBACK_RELEASE: LatestReleaseMeta = {
-  version: '1.3.1',
-  tag: 'v1.3.1',
-  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.3.1/Mic-Pro-Powerpack-v1.3.1.dmg`,
-  dmgFilename: 'Mic-Pro-Powerpack-v1.3.1.dmg',
+  version: '1.3.2',
+  tag: 'v1.3.2',
+  dmgUrl: `${ALLOWED_DMG_PREFIX}v1.3.2/Mic-Pro-Powerpack-v1.3.2.dmg`,
+  dmgFilename: 'Mic-Pro-Powerpack-v1.3.2.dmg',
   dmgSizeBytes: 5543804,
   dmgSizeLabel: '5.5 MB',
-  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.3.1`,
+  releaseNotesUrl: `https://github.com/${REPO}/releases/tag/v1.3.2`,
   appcastUrl: `${SITE_ORIGIN}/appcast.xml`,
   publishedAt: '',
   source: 'fallback',
@@ -65,7 +65,7 @@ function isTrustedDmgUrl(url: unknown): url is string {
 
 async function fetchLatestReleaseMeta(ctx: WorkerCtx): Promise<LatestReleaseMeta> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v4.json`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/latest-release-v5.json`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);
@@ -230,8 +230,8 @@ async function fetchAppcastViaGitHubApi(): Promise<string | null> {
 
 async function handleAppcast(request: Request, ctx: WorkerCtx): Promise<Response> {
   const cache = getDefaultCache();
-  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v4.xml`, { method: 'GET' });
-  const lastGoodKey = new Request(`${SITE_ORIGIN}/__cache/appcast-lastgood-v4.xml`, { method: 'GET' });
+  const cacheKey = new Request(`${SITE_ORIGIN}/__cache/appcast-v5.xml`, { method: 'GET' });
+  const lastGoodKey = new Request(`${SITE_ORIGIN}/__cache/appcast-lastgood-v5.xml`, { method: 'GET' });
 
   if (cache) {
     const cached = await cache.match(cacheKey);

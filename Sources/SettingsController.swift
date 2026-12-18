@@ -17,6 +17,13 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     private var startedAt: Date?
     private var waitTimeout: TimeInterval = 60
     private var pending: (UInt16, UInt16)?
+    private var lastCommandSentAt: Date?
+    private var lastCommandSpec: (cmd: UInt16, body: Data)?
+    private var commandRetryCount = 0
+    private var channelReopenRetried = false
+    private var reopenScheduleToken: UInt64 = 0
+    private var writeGeneration: UInt64 = 0
+    private let rfcommWriteQueue = DispatchQueue(label: "com.yigitkonur.micpro.port10-write", qos: .userInitiated)
     private var messageID: UInt16 = 0x900
     private(set) var stage = "idle"
     private(set) var statusMessage = ""
@@ -48,6 +55,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     private var asyncCompletion: (([String: Any]) -> Void)?
 
     var active: Bool { mode != .idle }
+    var hasWarmChannel: Bool { mode == .idle && channel != nil }
     var waitingForPowerButton: Bool { stage == "waiting_button" }
 
     init(probe: Probe) {
@@ -94,6 +102,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         warmIdleTimer = nil
         guard mode == .idle, let ch = channel else { return false }
         channel = nil
+        ch.setDelegate(nil)
         _ = ch.close()
         return true
     }
@@ -126,7 +135,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
             onCompleted?(mode, reply)
             return
         }
-        guard !active, !probe.deviceTransactionBusy else {
+        guard !active, !probe.controlTransactionBusy else {
             let reply: [String: Any] = ["ok": false, "error": "busy"]
             if let id = id { probe.agentReply(id, reply) }
             completion?(reply)
@@ -164,6 +173,11 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         self.startedAt = Date()
         self.stream = FrameStream()
         self.pending = nil
+        self.lastCommandSentAt = nil
+        self.lastCommandSpec = nil
+        self.commandRetryCount = 0
+        self.channelReopenRetried = false
+        self.reopenScheduleToken &+= 1
         self.identity = nil
         self.wallpaperInventory = nil
         self.commonData = nil
@@ -176,26 +190,44 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         warmIdleTimer?.invalidate()
         warmIdleTimer = nil
 
-        // Fast warm-channel path: reuse open RFCOMM Port 10 for rapid Mute/Gain/Tone toggles (~95ms vs ~700ms).
-        if mode == .settingsSet, let existing = channel, existing.isOpen(),
-           probe.authorized, let cachedID = probe.identity, let grp = setGroup {
+        // Fast warm-channel path: reuse open RFCOMM Port 10 for rapid Mute/Gain/Tone toggles AND settingsGet
+        // (~95-250ms vs closing+reopening DLCI 10, which also avoids immediate close->open collisions).
+        if (mode == .settingsSet || mode == .settingsGet), let existing = channel, existing.isOpen(),
+           probe.authorized, let cachedID = probe.identity {
             self.identity = cachedID
-            setStage("set_baseline", "Updating \(setField ?? "setting")…")
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
             timer = t
             RunLoop.main.add(t, forMode: .common)
-            send(0x1014, body: groupQueryBody(grp, id: cachedID))
+            if mode == .settingsSet, let grp = setGroup {
+                setStage("set_baseline", "Updating \(setField ?? "setting")…")
+                send(0x1014, body: groupQueryBody(grp, id: cachedID))
+            } else {
+                setStage("common", "Reading TX Common & TX More settings…")
+                send(0x1014, body: groupQueryBody(.txCommon, id: cachedID))
+            }
             return
         }
 
+        let closedStale = channel != nil
         if let stale = channel {
             channel = nil
+            stale.setDelegate(nil)
             _ = stale.close()
         }
 
         setStage("opening", "Connecting to microphone…")
 
         probe.log("Port 10 direct session starting (\(mode))")
+        let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
+        timer = t
+        RunLoop.main.add(t, forMode: .common)
+
+        if closedStale {
+            // Allow macOS IOBluetooth & Mic Pro MCU to finish tearing down DLCI 10 before reopening.
+            reopenFreshChannelForCurrentSession()
+            return
+        }
+
         var ch: IOBluetoothRFCOMMChannel?
         let res = device.openRFCOMMChannelAsync(&ch, withChannelID: 10, delegate: self)
         self.channel = ch
@@ -203,28 +235,105 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
             finish(error: String(format: "port10_open_failed_0x%08X", res))
             return
         }
-        let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
-        timer = t
-        RunLoop.main.add(t, forMode: .common)
     }
 
     private func tick() {
         guard let started = startedAt else { return }
         if Date().timeIntervalSince(started) > waitTimeout {
             finish(error: stage == "waiting_button" ? "authorization_timeout_waiting_for_power_button" : "port10_timeout")
+            return
+        }
+        // Per-command fast stall recovery:
+        // - FW 2.2.0.4 can stall on the first tx_more (0x1012) read on a fresh Port 10 while Port 12
+        //   is streaming 48 kHz LC3; reopening Port 10 recovers immediately (~0.4s) without retrying on
+        //   the wedged channel.
+        // - Other stages resend once at 1.5s, then reopen cleanly at 3.0s.
+        if stage != "opening", stage != "reopening", stage != "waiting_button", stage != "set_verify_wait",
+           let sentAt = lastCommandSentAt, let spec = lastCommandSpec, pending != nil {
+            let elapsed = Date().timeIntervalSince(sentAt)
+            let isMoreDuringLC3 = (stage == "more" || (stage == "set_baseline" && setGroup == .txMore))
+                && probe?.lc3Session?.active == true
+            if isMoreDuringLC3 && !channelReopenRetried && elapsed >= 0.85 {
+                channelReopenRetried = true
+                commandRetryCount = 0
+                pending = nil
+                lastCommandSentAt = nil
+                probe?.log(String(format: "Port 10 tx_more stalled during 48 kHz stream (stage=%@); reopening fresh channel", stage))
+                reopenFreshChannelForCurrentSession()
+            } else if elapsed >= 1.5 {
+                if commandRetryCount < 1 {
+                    commandRetryCount += 1
+                    probe?.log(String(format: "Port 10 stall on stage=%@ cmd=0x%04X; resending once", stage, spec.cmd))
+                    send(spec.cmd, body: spec.body, isRetry: true)
+                } else if !channelReopenRetried {
+                    channelReopenRetried = true
+                    commandRetryCount = 0
+                    pending = nil
+                    lastCommandSentAt = nil
+                    probe?.log(String(format: "Port 10 still stalled on stage=%@ cmd=0x%04X; closing and reopening fresh channel", stage, spec.cmd))
+                    reopenFreshChannelForCurrentSession()
+                }
+            }
         }
     }
 
-    private func send(_ cmd: UInt16, body: Data) {
+    private func reopenFreshChannelForCurrentSession() {
+        if let stale = channel {
+            channel = nil
+            stale.setDelegate(nil)
+            _ = stale.close()
+        }
+        stage = "reopening"
+        stream = FrameStream()
+        setSent = false
+        writeGeneration &+= 1
+        reopenScheduleToken &+= 1
+        let token = reopenScheduleToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self = self, self.active, self.reopenScheduleToken == token else { return }
+            guard let device = SystemBattery.device(), device.isConnected() else {
+                self.finish(error: "port10_control_unavailable")
+                return
+            }
+            self.stage = "opening"
+            var ch: IOBluetoothRFCOMMChannel?
+            let res = device.openRFCOMMChannelAsync(&ch, withChannelID: 10, delegate: self)
+            self.channel = ch
+            if res != kIOReturnSuccess {
+                self.finish(error: String(format: "port10_open_failed_0x%08X", res))
+            }
+        }
+    }
+
+    private func send(_ cmd: UInt16, body: Data, isRetry: Bool = false) {
         guard let ch = channel else { finish(error: "channel_closed"); return }
+        if !isRetry {
+            commandRetryCount = 0
+        }
         messageID &+= 1
         pending = (cmd, messageID)
+        lastCommandSentAt = Date()
+        lastCommandSpec = (cmd, body)
         let payload = Data([UInt8(messageID & 0xFF), UInt8(messageID >> 8)]) + body
-        var bytes = Array(wallpaperFrame(cmd, payload))
+        let frameBytes = Array(wallpaperFrame(cmd, payload))
         if cmd == 0x1015 { probe?.lastControlMutationAt = Date() }
-        let res = bytes.withUnsafeMutableBytes { ch.writeSync($0.baseAddress, length: UInt16($0.count)) }
-        if res != kIOReturnSuccess {
-            finish(error: String(format: "port10_write_failed_0x%08X", res))
+        // Run writeSync on a dedicated background serial queue: Apple's IOBluetooth writeAsync
+        // internally dispatches CFWriteStreamWrite onto dispatch_get_main_queue(), which can block
+        // the main thread for 75s on a stalled RFCOMM socket. Offloading writeSync keeps UI & timers live.
+        let gen = writeGeneration
+        let boxedChannel = SendableBox(ch)
+        rfcommWriteQueue.async { [weak self] in
+            var bytes = frameBytes
+            let res = bytes.withUnsafeMutableBytes {
+                boxedChannel.value.writeSync($0.baseAddress, length: UInt16($0.count))
+            }
+            if res != kIOReturnSuccess {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self = self, self.active, self.writeGeneration == gen,
+                          self.channel === boxedChannel.value else { return }
+                    self.finish(error: String(format: "port10_write_failed_0x%08X", res))
+                }
+            }
         }
     }
 
@@ -282,6 +391,17 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
             self.warmIdleTimer = nil
             self.channel = nil
             guard self.active else { return }
+            // If a reused warm channel closed mid-flight (or closed unexpectedly once during streaming),
+            // reopen fresh once automatically — settingsGet & absolute-state settingsSet are idempotent.
+            if !self.channelReopenRetried && self.stage != "waiting_button" {
+                self.channelReopenRetried = true
+                self.commandRetryCount = 0
+                self.pending = nil
+                self.lastCommandSentAt = nil
+                self.probe?.log("Port 10 closed mid-session (stage=\(self.stage)); reopening fresh channel once")
+                self.reopenFreshChannelForCurrentSession()
+                return
+            }
             self.finish(error: "port10_closed_before_completion")
         }
     }
@@ -297,6 +417,9 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         guard let pending = pending, frame.command == pending.0, frame.payload.count >= 3,
               little16(frame.payload, 0) == pending.1 else { return }
         self.pending = nil
+        self.lastCommandSentAt = nil
+        self.lastCommandSpec = nil
+        self.commandRetryCount = 0
         let status = frame.payload[2]
         let body = Data(frame.payload.dropFirst(3))
 
@@ -314,6 +437,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         case "auth", "auth_recheck":
             guard status == 0, body.count == 33, body.prefix(32) == identity else { finish(error: "invalid_auth_response"); return }
             if body[32] == 1 {
+                probe?.authorized = false
                 if mode == .authorize && stage == "auth" {
                     setStage("waiting_button", "Press the physical Power button on your Mic Pro TX once to authorize…")
                     probe?.log("Port 10: waiting for single physical power-button press on TX...")
@@ -394,7 +518,8 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
 
         case "set_baseline":
             if status != 0 {
-                probe?.authorized = false
+                // Do not prematurely clear `probe.authorized` on a transient RFCOMM read status;
+                // re-run 0x1009 -> 0x100D first and only mark unauthorized if 0x100D explicitly returns 1.
                 stage = "identity"
                 send(0x1009, body: Data())
                 return
@@ -480,16 +605,27 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     private func finish(error: String?) {
         timer?.invalidate()
         timer = nil
+        reopenScheduleToken &+= 1
+        verifyScheduleToken &+= 1
+        writeGeneration &+= 1
+        let failedStage = stage
         let finishedMode = mode
         mode = .idle
+        pending = nil
+        lastCommandSentAt = nil
+        lastCommandSpec = nil
         setStage("idle", error == nil ? "Complete" : "Error: \(error!)")
         if error == nil {
             probe?.consecutiveTelemetryTimeouts = 0
+            if finishedMode == .settingsGet {
+                probe?.lastTelemetryAttempt = Date()
+            }
         }
         if error == nil, channel?.isOpen() == true, finishedMode == .settingsSet || finishedMode == .settingsGet || finishedMode == .authorize {
             scheduleWarmClose()
         } else if let ch = channel {
             channel = nil
+            ch.setDelegate(nil)
             _ = ch.close()
         }
         var reply: [String: Any] = ["ok": error == nil]
@@ -531,7 +667,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         let cb = asyncCompletion
         asyncCompletion = nil
         if let error = error {
-            probe?.log("Port 10 direct session finished (\(finishedMode)) error=\(error)")
+            probe?.log("Port 10 direct session finished (\(finishedMode)) stage=\(failedStage) error=\(error)")
         }
         if let id = id {
             probe?.agentReply(id, reply)

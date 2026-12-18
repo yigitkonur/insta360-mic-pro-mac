@@ -91,6 +91,52 @@ int main(void) {
     double expectedSamples = 600.0 * MP_SAMPLE_RATE;
     assert(fabs((s1 - s0) - expectedSamples) <= (double)MP_PERIOD_FRAMES);
 
-    printf("PASS: MicProAudioCore offline tests (ASan/UBSan) — all 8 suites green.\n");
+    // 9. Contiguous 192-frame Bluetooth cycles with .49 -> .51 fractional mSampleTime jitter
+    //    must produce ZERO single-sample unwritten tag holes across 1,000 cycles (192,000 frames).
+    assert(MPStartIO(MP_WRITER_DEVICE, 300) == 0);
+    float block192[192 * MP_CHANNELS];
+    float read192[192 * MP_CHANNELS];
+    const double baseTime = 200000.0;
+    for (int cycle = 0; cycle < 1000; ++cycle) {
+        double nominal = baseTime + (double)(cycle * 192);
+        // Alternate -0.49 / +0.51 fractional jitter that previously caused llround to skip 1 integer tag!
+        double jittered = (cycle % 2 == 0) ? (nominal + 0.49) : (nominal + 0.51);
+        for (int i = 0; i < 192; ++i) {
+            float v = 0.5f + 0.25f * sinf(2.0f * (float)M_PI * 440.0f * (float)(cycle * 192 + i) / (float)MP_SAMPLE_RATE);
+            block192[i * 2] = v;
+            block192[i * 2 + 1] = v;
+        }
+        MPWrite(block192, 192, jittered, 300);
+        MPRead(read192, 192, nominal);
+        for (int i = 0; i < 192; ++i) {
+            assert(read192[i * 2] > 0.20f); // zero 0.0f impulse holes!
+            assert(fabsf(read192[i * 2] - block192[i * 2]) < 1e-6f);
+        }
+    }
+
+    // 10. Real timeline jump (>2 frames) snaps cleanly; isolated 1-sample hole inside speech is smoothed, not 0.0f.
+    float jumpSrc[64 * MP_CHANNELS];
+    float jumpDst[64 * MP_CHANNELS];
+    for (int i = 0; i < 64; ++i) {
+        jumpSrc[i * 2] = 0.6f;
+        jumpSrc[i * 2 + 1] = 0.6f;
+    }
+    MPWrite(jumpSrc, 64, 900000.0, 300); // large seek > 2 frames
+    MPRead(jumpDst, 64, 900000.0);
+    for (int i = 0; i < 64; ++i) assert(fabsf(jumpDst[i * 2] - 0.6f) < 1e-6f);
+
+    // Deliberately leave 1 unwritten sample (950016) between two written segments and verify bracketed smoothing.
+    MPWrite(jumpSrc, 16, 950000.0, 300);
+    MPStopIO(MP_WRITER_DEVICE, 300);
+    assert(MPStartIO(MP_WRITER_DEVICE, 301) == 0);
+    MPWrite(jumpSrc, 16, 950017.0, 301);
+    float bridge[33 * MP_CHANNELS];
+    MPRead(bridge, 33, 950000.0);
+    assert(fabsf(bridge[15 * 2] - 0.6f) < 1e-5f);
+    assert(fabsf(bridge[16 * 2] - 0.6f) < 1e-5f); // bracketed 1-sample miss smoothed to 0.6 instead of 0.0f spike!
+    assert(fabsf(bridge[17 * 2] - 0.6f) < 1e-5f);
+    MPStopIO(MP_WRITER_DEVICE, 301);
+
+    printf("PASS: MicProAudioCore offline tests (ASan/UBSan) — all 10 suites green.\n");
     return 0;
 }

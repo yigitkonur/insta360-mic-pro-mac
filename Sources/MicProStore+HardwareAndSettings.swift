@@ -162,11 +162,12 @@ extension MicProStore {
                 await MainActor.run {
                     store.wireBackendCallbacks()
                 }
-                // Wait cleanly if a background telemetry poll is finishing its RFCOMM close (up to 3s).
+                // Wait cleanly if a background telemetry poll or prior Port 10 command is finishing (up to 3s).
+                // Does NOT block on `lc3Session?.active` because Port 10 and Port 12 coexist cleanly on FW 2.2+.
                 for _ in 0..<60 {
                     let isClear = await MainActor.run { () -> Bool in
                         guard let p = store.probe else { return true }
-                        return p.port10Session?.active != true && p.recordingReader?.busy != true && !p.deviceTransactionBusy
+                        return p.port10Session?.active != true && p.recordingReader?.busy != true && !p.controlTransactionBusy
                     }
                     if isClear { break }
                     try? await Task.sleep(nanoseconds: 50_000_000)
@@ -211,12 +212,36 @@ extension MicProStore {
         }
     }
 
+    /// Executes a TX settings batch concurrently while 48 kHz LC3 may be active; if an older firmware
+    /// ever returns a transient RFCOMM open/busy collision while in idle warm standby, silently yields
+    /// the warm stream with a 6s sliding editing lease and retries once.
+    private func executeGroupBatchWithCoexistence(
+        group: TXSettingsCodec.Group,
+        changes: [(String, String)]
+    ) async -> CommandWriteOutcome {
+        let first = await executeGroupBatchOnLane(group: group, changes: changes)
+        if first.ok {
+            concurrentPort10Allowed = true
+            return first
+        }
+        let errCode = first.error ?? ""
+        let looksLikeChannelCollision = errCode.hasPrefix("port10_open_") || errCode == "port10_closed_before_completion" || errCode == "port10_timeout"
+        if looksLikeChannelCollision && lc3Active {
+            if audioActivityState.isIdleWarmStandby {
+                yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 6.0)
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                return await executeGroupBatchOnLane(group: group, changes: changes)
+            } else if virtualMicClientRunning {
+                concurrentPort10Allowed = false
+            }
+        }
+        return first
+    }
+
     func setTXSetting(group: TXSettingsCodec.Group, field: String, value: String) {
-        guard let probe = probe else { return }
-        if probe.lc3Session?.active == true {
-            inlineCommandError = "Stop HD Live Monitor before changing microphone settings."
-            setToolbarStatus("Stop HD Live Monitor first")
-            return
+        guard probe != nil else { return }
+        if isInSettingsEditLease {
+            settingsEditLeaseUntil = Date().addingTimeInterval(6.0)
         }
         clearInlineCommandError()
         pendingFields.insert(field)
@@ -224,7 +249,7 @@ extension MicProStore {
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let outcome = await self.executeGroupBatchOnLane(group: group, changes: [(field, value)])
+            let outcome = await self.executeGroupBatchWithCoexistence(group: group, changes: [(field, value)])
             self.pendingFields.remove(field)
             self.syncFromProbe()
 
@@ -246,9 +271,8 @@ extension MicProStore {
             inlineCommandError = "Unlock controls once with the side Power button before switching sound profiles."
             return
         }
-        if probe?.lc3Session?.active == true {
-            inlineCommandError = "Stop HD Live Monitor before switching sound profiles."
-            return
+        if isInSettingsEditLease {
+            settingsEditLeaseUntil = Date().addingTimeInterval(6.0)
         }
 
         let commonDiff = preset.commonTargets.filter { field, target in
@@ -274,14 +298,14 @@ extension MicProStore {
             var firstFailure: CommandWriteOutcome?
 
             if !commonDiff.isEmpty {
-                let res = await self.executeGroupBatchOnLane(group: .txCommon, changes: commonDiff)
+                let res = await self.executeGroupBatchWithCoexistence(group: .txCommon, changes: commonDiff)
                 if !res.ok { firstFailure = res }
             }
             if firstFailure == nil, !moreDiff.isEmpty {
                 if !commonDiff.isEmpty {
                     try? await Task.sleep(nanoseconds: 60_000_000)
                 }
-                let res = await self.executeGroupBatchOnLane(group: .txMore, changes: moreDiff)
+                let res = await self.executeGroupBatchWithCoexistence(group: .txMore, changes: moreDiff)
                 if !res.ok { firstFailure = res }
             }
 

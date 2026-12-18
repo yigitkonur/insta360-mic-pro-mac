@@ -227,6 +227,7 @@ static OSStatus propertySize(AudioObjectID id, const AudioObjectPropertyAddress 
             case kAudioDevicePropertyDeviceIsRunning:
             case kAudioDevicePropertyIsHidden:
             case kAudioDevicePropertyZeroTimeStampPeriod:
+            case kAudioDevicePropertyClockAlgorithm:
             case kAudioDevicePropertyClockIsStable:
                 if (!global) break;
                 *size = sizeof(UInt32);
@@ -434,9 +435,11 @@ static OSStatus getData(AudioServerPlugInDriverRef d, AudioObjectID id, pid_t pi
             case kAudioDevicePropertyLatency:
                 RETURN_U((id == kInputDevice && a->mScope == kAudioObjectPropertyScopeInput) ? MP_DELAY_FRAMES : 0u);
             case kAudioDevicePropertySafetyOffset:
-                RETURN_U(0);
+                RETURN_U(populatedScope(id, a->mScope) ? MP_SAFETY_OFFSET_FRAMES : 0u);
             case kAudioDevicePropertyZeroTimeStampPeriod:
                 RETURN_U(MP_PERIOD_FRAMES);
+            case kAudioDevicePropertyClockAlgorithm:
+                RETURN_U(kAudioDeviceClockAlgorithmRaw);
             case kAudioDevicePropertyStreams:
                 ids[0] = streamFor(id);
                 RETURN_IDS(populatedScope(id, a->mScope) ? 1 : 0);

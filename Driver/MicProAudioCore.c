@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "Realtime storage requires lock-free 64-bit atomics");
@@ -22,6 +23,7 @@ typedef struct {
 static MPFrame gFrames[MP_RING_FRAMES];
 static _Atomic uint64_t gWriter = 0; // 0 = no active writer; otherwise (clientID + 1)
 static _Atomic uint64_t gWriterLastActivity = 0;
+static _Atomic int64_t gWriterNextSample = INT64_MIN;
 static uint64_t gAnchor = 0;
 static double gTicksPerFrame = 0.0;
 static uint64_t gStaleWriterTicks = 0;
@@ -42,6 +44,7 @@ void MPInitialize(void) {
     gAnchor = MPNow();
     atomic_store(&gWriter, 0);
     atomic_store(&gWriterLastActivity, 0);
+    atomic_store(&gWriterNextSample, INT64_MIN);
     for (uint32_t i = 0; i < MP_RING_FRAMES; ++i) {
         atomic_store(&gFrames[i].tag, UINT64_MAX);
         atomic_store(&gFrames[i].pcm, 0);
@@ -56,6 +59,7 @@ int MPStartIO(uint32_t device, uint32_t client) {
     uint64_t expected = 0;
     if (atomic_compare_exchange_strong(&gWriter, &expected, desired)) {
         atomic_store_explicit(&gWriterLastActivity, now, memory_order_relaxed);
+        atomic_store_explicit(&gWriterNextSample, INT64_MIN, memory_order_relaxed);
         return 0;
     }
     if (expected == desired) {
@@ -68,6 +72,7 @@ int MPStartIO(uint32_t device, uint32_t client) {
     if (gStaleWriterTicks > 0 && now >= last && (now - last) >= gStaleWriterTicks) {
         if (atomic_compare_exchange_strong(&gWriter, &expected, desired)) {
             atomic_store_explicit(&gWriterLastActivity, now, memory_order_relaxed);
+            atomic_store_explicit(&gWriterNextSample, INT64_MIN, memory_order_relaxed);
             return 0;
         }
     }
@@ -79,6 +84,7 @@ void MPStopIO(uint32_t device, uint32_t client) {
     uint64_t expected = (uint64_t)client + 1;
     if (atomic_compare_exchange_strong(&gWriter, &expected, 0)) {
         atomic_store_explicit(&gWriterLastActivity, 0, memory_order_relaxed);
+        atomic_store_explicit(&gWriterNextSample, INT64_MIN, memory_order_relaxed);
     }
 }
 
@@ -117,12 +123,23 @@ static bool withinIOBudget(void) {
 }
 
 void MPWrite(const float *src, uint32_t frames, double sampleTime, uint32_t client) {
-    int64_t first = 0;
-    if (!src || !frames || !sampleIndex(sampleTime, frames, &first) ||
+    int64_t rounded = 0;
+    if (!src || !frames || !sampleIndex(sampleTime, frames, &rounded) ||
         atomic_load(&gWriter) != (uint64_t)client + 1 || !withinIOBudget()) {
         return;
     }
     atomic_store_explicit(&gWriterLastActivity, MPNow(), memory_order_relaxed);
+
+    // Keep consecutive writer blocks strictly contiguous when fractional mSampleTime rounding
+    // jitters by +/-1..2 frames (e.g. macOS 26 Tahoe 192-frame Bluetooth IO cycles crossing .49 -> .51),
+    // eliminating single-sample unwritten tag holes while still snapping on real timeline seeks.
+    int64_t expected = atomic_load_explicit(&gWriterNextSample, memory_order_relaxed);
+    int64_t first = rounded;
+    if (expected != INT64_MIN && llabs(rounded - expected) <= 2) {
+        first = expected;
+    }
+    atomic_store_explicit(&gWriterNextSample, first + (int64_t)frames, memory_order_relaxed);
+
     for (uint32_t i = 0; i < frames; ++i) {
         int64_t t = first + i;
         if (t < 0) continue;
@@ -135,6 +152,17 @@ void MPWrite(const float *src, uint32_t frames, double sampleTime, uint32_t clie
     }
 }
 
+static inline bool readSlotAt(int64_t t, float outFrame[MP_CHANNELS]) {
+    if (t < 0) return false;
+    MPFrame *slot = &gFrames[(uint64_t)t & (MP_RING_FRAMES - 1)];
+    uint64_t tag = atomic_load(&slot->tag);
+    if (tag != (uint64_t)t) return false;
+    uint64_t bits = atomic_load(&slot->pcm);
+    if (atomic_load(&slot->tag) != tag) return false;
+    memcpy(outFrame, &bits, sizeof(bits));
+    return true;
+}
+
 void MPRead(float *dst, uint32_t frames, double sampleTime) {
     if (!dst) return;
     memset(dst, 0, (size_t)frames * MP_CHANNELS * sizeof(float));
@@ -142,14 +170,33 @@ void MPRead(float *dst, uint32_t frames, double sampleTime) {
     if (!frames || !sampleIndex(sampleTime, frames, &first) || !withinIOBudget()) {
         return;
     }
+    bool prevValid = false;
+    float prevL = 0.0f, prevR = 0.0f;
     for (uint32_t i = 0; i < frames; ++i) {
         int64_t t = first + i;
-        if (t < 0) continue;
-        MPFrame *slot = &gFrames[(uint64_t)t & (MP_RING_FRAMES - 1)];
-        uint64_t tag = atomic_load(&slot->tag);
-        if (tag != (uint64_t)t) continue;
-        uint64_t bits = atomic_load(&slot->pcm);
-        if (atomic_load(&slot->tag) != tag) continue;
-        memcpy(dst + i * MP_CHANNELS, &bits, sizeof(bits));
+        float frame[MP_CHANNELS];
+        if (readSlotAt(t, frame)) {
+            dst[i * MP_CHANNELS] = frame[0];
+            dst[i * MP_CHANNELS + 1] = frame[1];
+            prevL = frame[0];
+            prevR = frame[1];
+            prevValid = true;
+            continue;
+        }
+        // Conceal isolated 1-sample tag miss bracketed by valid neighbors so a rare
+        // writer/reader boundary race never injects a sharp 0.0f Dirac click into speech.
+        if (prevValid) {
+            float nextFrame[MP_CHANNELS];
+            if (readSlotAt(t + 1, nextFrame)) {
+                dst[i * MP_CHANNELS] = 0.5f * (prevL + nextFrame[0]);
+                dst[i * MP_CHANNELS + 1] = 0.5f * (prevR + nextFrame[1]);
+                prevL = dst[i * MP_CHANNELS];
+                prevR = dst[i * MP_CHANNELS + 1];
+                continue;
+            }
+        }
+        prevValid = false;
+        prevL = 0.0f;
+        prevR = 0.0f;
     }
 }

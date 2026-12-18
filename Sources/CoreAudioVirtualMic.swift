@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import Darwin
 import Foundation
 import os
 import Synchronization
@@ -30,29 +31,6 @@ enum HALDriverInstallState: Equatable, Sendable {
         case .ready(let v), .installedNeedsReload(let v): return v
         case .updateAvailable(let installed, _): return installed
         case .notInstalled: return nil
-        }
-    }
-}
-
-enum VirtualMicPowerMode: String, CaseIterable, Identifiable, Sendable {
-    case smartReady = "smart_ready"
-    case fastTalkInstant = "fast_talk_instant"
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .smartReady: return "Smart Ready"
-        case .fastTalkInstant: return "Fast Talk Instant"
-        }
-    }
-
-    var shortSubtitle: String {
-        switch self {
-        case .smartReady:
-            return "Starts 48 kHz automatically when an app records, stays warm for 30s between takes, then sleeps to save battery."
-        case .fastTalkInstant:
-            return "Keeps 48 kHz continuously warm while Mic Pro is connected so Fast Talk push-to-talk captures the very first syllable with zero spin-up."
         }
     }
 }
@@ -98,6 +76,7 @@ final class CoreAudioVirtualMic {
         var watchedMicDeviceID: AudioDeviceID = kAudioObjectUnknown
         var micRunningListener: AudioObjectPropertyListenerBlock?
         var devicesListListener: AudioObjectPropertyListenerBlock?
+        var latencyActivityToken: NSObjectProtocol?
     }
 
     nonisolated static let deviceName = "Insta360 Mic Pro - 48 kHz Hi-Fi"
@@ -143,6 +122,9 @@ final class CoreAudioVirtualMic {
         if let proc = snapshot.feederIOProcID, snapshot.feederDeviceID != kAudioObjectUnknown {
             _ = AudioDeviceStop(snapshot.feederDeviceID, proc)
             _ = AudioDeviceDestroyIOProcID(snapshot.feederDeviceID, proc)
+        }
+        if let token = snapshot.latencyActivityToken {
+            ProcessInfo.processInfo.endActivity(token)
         }
         if let block = snapshot.micRunningListener, snapshot.watchedMicDeviceID != kAudioObjectUnknown {
             var addr = AudioRouting.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
@@ -447,14 +429,31 @@ final class CoreAudioVirtualMic {
             throw err
         }
 
-        cleanupLock.withLock { s in
+        let activityBox = SendableBox(
+            ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .latencyCritical],
+                reason: "Feeding real-time 48 kHz audio to Insta360 Mic Pro virtual microphone"
+            )
+        )
+        let oldToken = cleanupLock.withLock { s -> SendableBox<NSObjectProtocol>? in
+            let prev = s.latencyActivityToken.map { SendableBox($0) }
             s.feederDeviceID = feederID
             s.feederIOProcID = validProc
+            s.latencyActivityToken = activityBox.value
+            return prev
+        }
+        if let oldToken {
+            ProcessInfo.processInfo.endActivity(oldToken.value)
         }
         isActive = true
         activeFlag.store(true, ordering: .releasing)
         lastError = nil
         onStateChange?()
+    }
+
+    /// Lock-free real-time ring buffer health metrics (fill ms, ASRC drift ppm, underruns, trims).
+    nonisolated var ringHealth: RingHealthSnapshot {
+        ring.healthSnapshot
     }
 
     /// Called directly from LC3AudioSession's dedicated decode queue (zero main-thread hops, zero locks).
@@ -475,16 +474,20 @@ final class CoreAudioVirtualMic {
 
     func stop() {
         activeFlag.store(false, ordering: .releasing)
-        let (devID, proc) = cleanupLock.withLock { s -> (AudioDeviceID, AudioDeviceIOProcID?) in
-            let res = (s.feederDeviceID, s.feederIOProcID)
+        let (devID, proc, activityBox) = cleanupLock.withLock { s -> (AudioDeviceID, AudioDeviceIOProcID?, SendableBox<NSObjectProtocol>?) in
+            let res = (s.feederDeviceID, s.feederIOProcID, s.latencyActivityToken.map { SendableBox($0) })
             s.feederDeviceID = kAudioObjectUnknown
             s.feederIOProcID = nil
+            s.latencyActivityToken = nil
             return res
         }
         let wasActive = isActive || proc != nil
         if let proc, devID != kAudioObjectUnknown {
             _ = AudioDeviceStop(devID, proc)
             _ = AudioDeviceDestroyIOProcID(devID, proc)
+        }
+        if let activityBox {
+            ProcessInfo.processInfo.endActivity(activityBox.value)
         }
         ring.reset()
         isActive = false
@@ -569,35 +572,101 @@ final class CoreAudioVirtualMic {
         }
     }
 
+    /// Resolves a CoreAudio process object into a clean human-readable app display name
+    /// (walks helper/XPC paths like `...Ardia Browser.app/.../Helper` to the parent `.app` display name).
+    nonisolated static func resolveAudioClientDisplayName(pid: pid_t, bundleID: String) -> String {
+        if bundleID == "cn.shandianshuo.desktop" {
+            return "Shandianshuo"
+        }
+        if pid > 0 {
+            if let app = NSRunningApplication(processIdentifier: pid),
+               let localized = app.localizedName, !localized.isEmpty {
+                return cleanAppDisplayName(localized)
+            }
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            let len = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+            if len > 0 {
+                let execPath = String(decoding: pathBuf.prefix(Int(len)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if let appName = enclosingAppDisplayName(fromExecutablePath: execPath) {
+                    return cleanAppDisplayName(appName)
+                }
+                let fallbackExe = URL(fileURLWithPath: execPath).lastPathComponent
+                if !fallbackExe.isEmpty {
+                    return fallbackExe
+                }
+            }
+        }
+        if !bundleID.isEmpty,
+           let localized = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName,
+           !localized.isEmpty {
+            return cleanAppDisplayName(localized)
+        }
+        return cleanBundleFallback(bundleID)
+    }
+
+    nonisolated static func enclosingAppDisplayName(fromExecutablePath path: String) -> String? {
+        // Walk from outermost `.app` bundle so `Foo.app/Contents/Frameworks/Foo Helper.app/...` resolves to `Foo`.
+        let components = URL(fileURLWithPath: path).pathComponents
+        var appURL = URL(fileURLWithPath: "/")
+        for comp in components {
+            if comp == "/" { continue }
+            appURL.appendPathComponent(comp)
+            if comp.hasSuffix(".app") {
+                if let bundle = Bundle(url: appURL) {
+                    if let disp = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !disp.isEmpty {
+                        return disp
+                    }
+                    if let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String, !name.isEmpty {
+                        return name
+                    }
+                }
+                return String(comp.dropLast(4))
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func cleanAppDisplayName(_ name: String) -> String {
+        var trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in [" Helper (Renderer)", " Helper (Audio)", " Helper (Plugin)", " Helper"] {
+            if trimmed.hasSuffix(suffix) {
+                trimmed = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return trimmed.isEmpty ? "Another App" : trimmed
+    }
+
+    private nonisolated static func cleanBundleFallback(_ bundleID: String) -> String {
+        guard !bundleID.isEmpty else { return "Another App" }
+        let parts = bundleID.split(separator: ".").map(String.init)
+        let filtered = parts.filter { !["com", "org", "net", "io", "app", "helper", "audio", "renderer", "desktop", "macos"].contains($0.lowercased()) }
+        if let meaningful = filtered.last, !meaningful.isEmpty {
+            return meaningful.prefix(1).uppercased() + meaningful.dropFirst()
+        }
+        return bundleID
+    }
+
     static func activeInputClientNames(for targetDeviceID: AudioDeviceID) -> [String] {
         guard targetDeviceID != kAudioObjectUnknown else { return [] }
         guard let processes = PowerMonitor.values(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) else {
             return []
         }
         let selfBundle = Bundle.main.bundleIdentifier
-        var bundles: [String] = []
+        var entries: [(pid: pid_t, bundleID: String)] = []
         for proc in processes {
             let inputs = PowerMonitor.values(proc, kAudioProcessPropertyDevices, scope: kAudioObjectPropertyScopeInput) ?? []
             if inputs.contains(targetDeviceID),
                PowerMonitor.values(proc, kAudioProcessPropertyIsRunningInput)?.first == 1 {
                 let bid = AudioRouting.string(proc, selector: kAudioProcessPropertyBundleID)
                 if bid == selfBundle { continue }
-                bundles.append(bid)
+                let pid = pid_t(bitPattern: PowerMonitor.values(proc, kAudioProcessPropertyPID)?.first ?? 0)
+                entries.append((pid: pid, bundleID: bid))
             }
         }
         var seen = Set<String>()
         var names: [String] = []
-        let runningApps = NSWorkspace.shared.runningApplications
-        for bundle in bundles {
-            let name: String
-            if bundle == "cn.shandianshuo.desktop" {
-                name = "Shandianshuo"
-            } else if let app = runningApps.first(where: { $0.bundleIdentifier == bundle }),
-                      let localized = app.localizedName {
-                name = localized
-            } else {
-                name = bundle.isEmpty ? "Another App" : bundle
-            }
+        for entry in entries {
+            let name = resolveAudioClientDisplayName(pid: entry.pid, bundleID: entry.bundleID)
             if seen.insert(name).inserted {
                 names.append(name)
             }

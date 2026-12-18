@@ -3,11 +3,38 @@ import IOBluetooth
 
 extension Probe {
     var handoffSuppressed: Bool { handoffState.suppressAppConnections }
-    var deviceTransactionBusy: Bool {
+    /// True only while an exclusive Bluetooth control/transfer/link transaction is running.
+    /// Deliberately EXCLUDES `lc3Session?.active` because RFCOMM Port 10 and Port 12 coexist cleanly,
+    /// so warm standby or live 48 kHz streaming never blocks Mac audio routing or hardware mic settings.
+    var controlTransactionBusy: Bool {
         meetingModeSession != nil || bluetoothOperation || pulseWorkflow != nil || serialPulse != nil || !pending.isEmpty || settingsPhase != nil ||
         interactiveTest?.busy == true || bleTransferSession?.active == true || recordingReader?.busy == true || usbRecordingTransfer != nil ||
-        lc3Session?.active == true || port10Session?.active == true ||
+        port10Session?.active == true ||
         usbInventoryBusy || screenUI != nil || parallelTimer != nil || serialReadProbe
+    }
+    /// Human-readable label for the active exclusive control operation (shown in UI banners instead of silent grey-outs).
+    var activeControlOperationLabel: String? {
+        if bluetoothOperation { return "Updating Bluetooth Connection" }
+        if screenUI != nil { return "Updating E-Ink Display" }
+        if bleTransferSession?.active == true || usbRecordingTransfer != nil || usbInventoryBusy { return "Transferring Recordings" }
+        if port10Session?.waitingForPowerButton == true { return "Waiting for Power Button Unlock" }
+        if port10Session?.active == true { return "Applying Microphone Settings" }
+        if interactiveTest?.busy == true { return "Running Hardware Action" }
+        if recordingReader?.busy == true { return "Syncing Device Status" }
+        if meetingModeSession != nil { return "Switching Meeting Mode" }
+        if pulseWorkflow != nil || serialPulse != nil || settingsPhase != nil || !pending.isEmpty { return "Updating Device Control" }
+        return nil
+    }
+    /// True when an exclusive non-settings Bluetooth transaction (E-Ink, Recordings, BT connect/handoff, Authorize)
+    /// is running. Rapid queued Port 10 settings writes serialize via `DeviceCommandLane` without greying out other rows.
+    var exclusiveControlBusy: Bool {
+        meetingModeSession != nil || bluetoothOperation || pulseWorkflow != nil || serialPulse != nil || !pending.isEmpty || settingsPhase != nil ||
+        interactiveTest?.busy == true || bleTransferSession?.active == true || recordingReader?.busy == true || usbRecordingTransfer != nil ||
+        (port10Session?.active == true && port10Session?.mode != .settingsSet) ||
+        usbInventoryBusy || screenUI != nil || parallelTimer != nil || serialReadProbe
+    }
+    var deviceTransactionBusy: Bool {
+        controlTransactionBusy || lc3Session?.active == true
     }
     var handoffDescription: String {
         switch handoffState.phase {
@@ -22,7 +49,15 @@ extension Probe {
     @objc func connectBackToMac() { returnDeviceToMac(id:nil) }
     @objc func toggleDeviceOwnership() { if handoffSuppressed { connectBackToMac() } else { handoffToPhone() } }
     func startDeviceHandoff(id: String?) {
-        guard handoffState.beginRelease(busy:deviceTransactionBusy) else {
+        // If only our 48 kHz virtual mic stream is active (no exclusive control/transfer op),
+        // stop it cleanly so Switch to Phone never refuses with "busy" in Fast Talk Instant mode.
+        if !controlTransactionBusy && lc3Session?.active == true {
+            MainActor.assumeIsolated {
+                virtualMic?.stop()
+            }
+            lc3Session?.stop()
+        }
+        guard handoffState.beginRelease(busy: controlTransactionBusy) else {
             lastActionSummary="Operation in progress; handoff will wait until it finishes. Transfers or recordings will not be cancelled."
             if let id=id { agentReply(id,["ok":false,"error":"busy"]) };return
         }
@@ -70,7 +105,7 @@ extension Probe {
         if let id=id { agentReply(id,["ok":handoffState.phase == .released,"mac_released":handoffState.phase == .released,"app_connections_suppressed":true,"phone_connected":NSNull(),"phone_connection_verified":false,"phone_discovery_status":"unverified","pairing_removed":false,"error":handoffState.phase == .released ? NSNull() : "release_unconfirmed" as Any]) }
     }
     func returnDeviceToMac(id: String?) {
-        guard !deviceTransactionBusy else { if let id=id { agentReply(id,["ok":false,"error":"busy"]) };lastActionSummary="Wait for the current operation to finish before reconnecting to Mac";return }
+        guard !controlTransactionBusy else { if let id=id { agentReply(id,["ok":false,"error":"busy"]) };lastActionSummary="Wait for the current operation to finish before reconnecting to Mac";return }
         guard let device=SystemBattery.device() else {
             lastActionSummary="Paired Mic Pro not found; open System Settings > Bluetooth"
             if id == nil { onBluetoothConnectStateChanged?(false, false, "not_paired") }

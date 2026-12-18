@@ -7,7 +7,7 @@ struct SwiftUISettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canWrite: Bool {
-        store.bluetoothConnected && store.primaryControlAvailable && store.port10Authorized && !store.lc3Active
+        store.canEditTXSettings
     }
 
     var body: some View {
@@ -20,6 +20,14 @@ struct SwiftUISettingsView: View {
                 Section {
                     UnlockHardwareCoachView(store: store, compact: false)
                 }
+            }
+
+            if store.micControlBanner != .none {
+                let banner = SwiftUIMicLockBanner(store: store, compact: false)
+                Section {
+                    banner
+                }
+                .listRowBackground((banner.tintColor ?? Color.clear).opacity(0.08))
             }
 
             if let errorText = store.inlineCommandError {

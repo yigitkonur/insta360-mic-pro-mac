@@ -54,6 +54,7 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
     var confirmationButton: NSButton!
     var observations: [NSButton] = []
     var channel: IOBluetoothRFCOMMChannel?
+    private let rfcommWriteQueue = DispatchQueue(label: "com.yigitkonur.micpro.serialtest-write", qos: .userInitiated)
     var timer: Timer?
     var stream = SerialPacketStream()
     var testID: UUID?
@@ -129,6 +130,30 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
         guard busy else { recordingsRequested = false; agentRequestID = nil; probe?.agentReply(id,["ok":false,"error":"control unavailable"]); return }
         open()
     }
+    /// Offloads blocking IOBluetooth writeSync onto a dedicated background queue so a stalled
+    /// RFCOMM socket never freezes the main thread (IOBluetooth's writeAsync runs CFWriteStreamWrite on main).
+    private func enqueueRFCOMMWrite(
+        _ data: Data,
+        on channel: IOBluetoothRFCOMMChannel,
+        completion: @escaping (IOReturn) -> Void
+    ) {
+        let currentTestID = testID
+        let frameBytes = Array(data)
+        let boxedChannel = SendableBox(channel)
+        let boxedCompletion = SendableBox(completion)
+        rfcommWriteQueue.async { [weak self] in
+            var bytes = frameBytes
+            let code = bytes.withUnsafeMutableBytes {
+                boxedChannel.value.writeSync($0.baseAddress, length: UInt16($0.count))
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.busy, self.testID == currentTestID,
+                      self.channel === boxedChannel.value else { return }
+                boxedCompletion.value(code)
+            }
+        }
+    }
+
     func advanceRecordings() {
         guard let plan = recordingListPlan, busy, stage == "Open" else { return }
         if let id = agentRequestID {
@@ -169,10 +194,12 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
             return
         }
         if let data = plan.nextRequest(), let channel = channel {
-            var bytes = Array(data); requestStarted = Date()
-            let code = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress,length:UInt16($0.count)) }
-            note("Recording read-only request sent, status=\(code)")
-            if code != 0 { plan.timeout(); close() }
+            requestStarted = Date()
+            enqueueRFCOMMWrite(data, on: channel) { [weak self] code in
+                guard let self = self else { return }
+                self.note("Recording read-only request sent, status=\(code)")
+                if code != 0 { plan.timeout(); self.close() }
+            }
         }
     }
     func advanceRecordingDownload() {
@@ -192,10 +219,12 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
             close(); return
         }
         if let data = plan.nextRequest(), let channel = channel {
-            var bytes = Array(data); recordingActivity = Date()
-            let code = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress,length:UInt16($0.count)) }
-            note("Recording transfer request sent, status=\(code)")
-            if code != 0 { plan.timeout(); close() }
+            recordingActivity = Date()
+            enqueueRFCOMMWrite(data, on: channel) { [weak self] code in
+                guard let self = self else { return }
+                self.note("Recording transfer request sent, status=\(code)")
+                if code != 0 { plan.timeout(); self.close() }
+            }
         }
     }
     func startWallpaperUpload(id: String, action: String, image: String?, backup: String) {
@@ -292,7 +321,7 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             if closedWarm {
-                Thread.sleep(forTimeInterval: 0.28)
+                Thread.sleep(forTimeInterval: 0.65)
             }
             var openedChannel: IOBluetoothRFCOMMChannel?
             let result = device.openRFCOMMChannelAsync(&openedChannel, withChannelID: port, delegate: self)
@@ -315,14 +344,14 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
             if self.selectedPort == 10 {
                 self.advanceReadPlan()
             } else if self.selectedPort == 12 {
-                var bytes = Array(serialNoiseRequest())
-                let result = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress, length: UInt16($0.count)) }
-                self.note("Read-only query status=\(result)")
+                self.enqueueRFCOMMWrite(serialNoiseRequest(), on: channel) { [weak self] result in
+                    self?.note("Read-only query status=\(result)")
+                }
             } else {
                 if self.acknowledgementProbe {
-                    var bytes = Array(tencentAcknowledgementProbe())
-                    let result = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress, length: UInt16($0.count)) }
-                    self.note("Tencent type2 ack probe write=\(result); skipping type1 device info/binding")
+                    self.enqueueRFCOMMWrite(tencentAcknowledgementProbe(), on: channel) { [weak self] result in
+                        self?.note("Tencent type2 ack probe write=\(result); skipping type1 device info/binding")
+                    }
                 } else { self.note("Candidate port listen-only; no protocol data sent") }
             }
         }
@@ -423,11 +452,13 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
             return
         }
         guard let data = plan.nextRequest(), let channel = channel else { return }
-        var bytes = Array(data)
+        let reqState = plan.state
         requestStarted = Date()
-        let result = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress, length: UInt16($0.count)) }
-        note("Standard settings request \(plan.state), write status=\(result)")
-        if result != 0 { note("Failed to send request"); close() }
+        enqueueRFCOMMWrite(data, on: channel) { [weak self] result in
+            guard let self = self else { return }
+            self.note("Standard settings request \(reqState), write status=\(result)")
+            if result != 0 { self.note("Failed to send request"); self.close() }
+        }
     }
     func advanceUpload() {
         guard busy, stage == "Open", let plan = wallpaperUploadPlan else { return }
@@ -443,9 +474,10 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
     func writeWallpaper(_ data: Data) {
         guard let channel = channel else { return }
         if data.count >= 5, [UInt16(0x20),0x21,0x22,0x100A].contains(little16(data,3)) { probe?.lastControlMutationAt = Date() }
-        var bytes = Array(data)
-        let result = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress,length:UInt16($0.count)) }
-        if result != 0 { wallpaperError = "Failed to send read-only file request"; close() }
+        enqueueRFCOMMWrite(data, on: channel) { [weak self] result in
+            guard let self = self else { return }
+            if result != 0 { self.wallpaperError = "Failed to send read-only file request"; self.close() }
+        }
     }
     func advanceWallpaper() {
         guard busy, stage == "Open", let plan = wallpaperReadPlan else { return }
@@ -485,11 +517,17 @@ final class InteractiveSerialTest: NSObject, NSWindowDelegate, IOBluetoothRFCOMM
         if plan.state == .ready { note("PASS: Channel 10 cue toggle and restore readback verified; confirm physical light/haptic manually"); close(); return }
         guard let data = plan.nextRequest(), let channel = channel else { return }
         if plan.state == .change || plan.state == .restore { probe?.lastControlMutationAt = Date() }
-        var bytes = Array(data); requestStarted = Date()
-        let result = bytes.withUnsafeMutableBytes { channel.writeSync($0.baseAddress, length: UInt16($0.count)) }
+        let pulseState = plan.state
+        let pulseKind = plan.kind
         let offset = plan.kind == .led ? 10 : 3
-        note("Port 10 prompt phase \(plan.state), kind=\(plan.kind), status=\(result); \(plan.original[offset])→\(plan.proposed[offset])→\(plan.original[offset])")
-        if result != 0 { plan.timeout(); requestStarted = nil; advanceAppPulse() }
+        let origVal = plan.original[offset]
+        let propVal = plan.proposed[offset]
+        requestStarted = Date()
+        enqueueRFCOMMWrite(data, on: channel) { [weak self] result in
+            guard let self = self else { return }
+            self.note("Port 10 prompt phase \(pulseState), kind=\(pulseKind), status=\(result); \(origVal)→\(propVal)→\(origVal)")
+            if result != 0 { plan.timeout(); self.requestStarted = nil; self.advanceAppPulse() }
+        }
     }
     @objc func confirmAuthorization() {
         guard busy, readPlan?.state == .awaitingConfirmation else { return }

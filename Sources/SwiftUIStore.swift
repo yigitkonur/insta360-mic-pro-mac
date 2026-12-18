@@ -29,6 +29,7 @@ final class MicProStore {
     var handoffSuppressed = false
     var handoffDescription = "In Use by Mac"
     var busy = false
+    var activeControlOperationLabel: String?
     var bluetoothConnecting = false
     var hasPairedBluetoothDevice = SystemBattery.device() != nil
     var showConnectTutorialSheet = false
@@ -127,6 +128,9 @@ final class MicProStore {
     var virtualMicClientRunning = false
     var virtualMicWarmSecondsRemaining = 0
     var virtualMicPinnedManual = false
+    var virtualMicManuallyPaused = false
+    var settingsEditLeaseUntil: Date?
+    var concurrentPort10Allowed = true
     var virtualMicPowerMode: VirtualMicPowerMode = {
         if let raw = UserDefaults.standard.string(forKey: "virtualMicPowerMode"),
            let mode = VirtualMicPowerMode(rawValue: raw) {
@@ -144,6 +148,41 @@ final class MicProStore {
     }
     var previousDefaultInputUID: String?
     private var didInitialAutoInputSwitch = false
+
+    var isInSettingsEditLease: Bool {
+        guard let until = settingsEditLeaseUntil else { return false }
+        return Date() < until
+    }
+
+    var controlPolicy: MicControlPolicyDecision {
+        MicControlPolicy.evaluate(
+            MicControlPolicyInput(
+                bluetoothConnected: bluetoothConnected,
+                primaryControlAvailable: primaryControlAvailable,
+                port10Authorized: port10Authorized,
+                controlChannelBusy: busy,
+                activeControlOperationLabel: activeControlOperationLabel,
+                lc3Active: lc3Active,
+                virtualMicActive: virtualMicActive,
+                virtualMicPowerMode: virtualMicPowerMode,
+                virtualMicManuallyPaused: virtualMicManuallyPaused,
+                virtualMicClientRunning: virtualMicClientRunning,
+                virtualMicClients: virtualMicClients,
+                virtualMicWarmSecondsRemaining: virtualMicWarmSecondsRemaining,
+                lc3MonitorEnabled: lc3MonitorEnabled,
+                isRecording48kClip: isRecording48kClip,
+                legacy16kRunning: isMicActiveInOtherApp,
+                legacy16kClients: activeMicClients,
+                concurrentPort10Allowed: concurrentPort10Allowed
+            ),
+            inSettingsEditLease: isInSettingsEditLease
+        )
+    }
+
+    var audioActivityState: HDAudioActivityState { controlPolicy.activityState }
+    var micControlBanner: MicControlBannerState { controlPolicy.bannerState }
+    var canEditTXSettings: Bool { controlPolicy.canEditTXSettings }
+    var canStartHeavyPort10Transfer: Bool { controlPolicy.canStartHeavyPort10Transfer }
 
     var virtualMicClientsSummary: String {
         if virtualMicClients.isEmpty { return "an app" }
@@ -671,7 +710,11 @@ final class MicProStore {
         setIfChanged(\.usbVolumeName, probe.connectedUSBVolumes().first?.root.lastPathComponent)
         setIfChanged(\.handoffSuppressed, probe.handoffSuppressed)
         setIfChanged(\.handoffDescription, probe.handoffDescription)
-        setIfChanged(\.busy, probe.deviceTransactionBusy)
+        setIfChanged(\.busy, probe.exclusiveControlBusy)
+        setIfChanged(\.activeControlOperationLabel, probe.exclusiveControlBusy ? probe.activeControlOperationLabel : nil)
+        if let leaseUntil = settingsEditLeaseUntil, Date() >= leaseUntil {
+            settingsEditLeaseUntil = nil
+        }
         setIfChanged(\.linkNeedsReset, nextConnected && probe.consecutiveTelemetryTimeouts >= 2)
         setIfChanged(\.lastActionSummary, probe.lastActionSummary ?? "Ready")
         setIfChanged(\.einkAutoSyncing, probe.wallpaperAutoSyncInFlight)

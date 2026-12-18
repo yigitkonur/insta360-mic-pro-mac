@@ -49,24 +49,28 @@ enum LC3Error: LocalizedError {
 /// - 0xF3: live device telemetry/control (0x05 noise reduction, 0x13 battery percent)
 struct LC3PacketStream {
     private var buffer = [UInt8]()
+    private var readOffset = 0
 
     mutating func append(_ data: Data) -> [SPPStreamEvent] {
         buffer.append(contentsOf: data)
         var events: [SPPStreamEvent] = []
-        while buffer.count >= 8 {
-            guard buffer[0] == 0xFC, buffer[1] == 0xEF, buffer[2] == 0xFD else {
-                buffer.removeFirst()
+        while buffer.count - readOffset >= 8 {
+            guard buffer[readOffset] == 0xFC,
+                  buffer[readOffset + 1] == 0xEF,
+                  buffer[readOffset + 2] == 0xFD else {
+                readOffset += 1
                 continue
             }
-            let payloadLen = Int(buffer[6]) | (Int(buffer[7]) << 8)
+            let payloadLen = Int(buffer[readOffset + 6]) | (Int(buffer[readOffset + 7]) << 8)
             guard payloadLen <= 4096 else {
-                buffer.removeFirst()
+                readOffset += 1
                 continue
             }
-            guard buffer.count >= 8 + payloadLen else { break }
-            let cmd = buffer[3]
-            let payload = Data(buffer[8..<(8 + payloadLen)])
-            buffer.removeFirst(8 + payloadLen)
+            guard buffer.count - readOffset >= 8 + payloadLen else { break }
+            let cmd = buffer[readOffset + 3]
+            let payloadStart = readOffset + 8
+            let payload = Data(buffer[payloadStart..<(payloadStart + payloadLen)])
+            readOffset = payloadStart + payloadLen
             if cmd == 0xF1 {
                 if let parsed = Self.parseAudioPayload(payload) {
                     events.append(.audio(parsed))
@@ -76,6 +80,13 @@ struct LC3PacketStream {
             } else if cmd == 0xF3, payload.count == 6, payload[3] == 0, payload[4] == 0, payload[5] == 0 {
                 events.append(.control(SPPControlReading(subcommand: payload[0], fieldType: payload[1], value: payload[2])))
             }
+        }
+        if readOffset >= buffer.count {
+            buffer.removeAll(keepingCapacity: true)
+            readOffset = 0
+        } else if readOffset >= 4096 {
+            buffer.removeFirst(readOffset)
+            readOffset = 0
         }
         return events
     }
@@ -199,16 +210,46 @@ final class DynamicLC3Decoder {
         dlclose(handle)
     }
 
-    /// Decodes one LC3 frame into 480 signed 16-bit PCM samples. Returns (samples, ok).
-    func decodeS16(_ frame: Data) -> ([Int16], Bool) {
-        var pcm = [Int16](repeating: 0, count: frameSamples)
+    /// Zero-allocation decode of one LC3 frame into a caller-owned scratch buffer (`count == frameSamples`).
+    @discardableResult
+    func decodeS16(_ frame: Data, into pcm: inout [Int16]) -> Bool {
+        if pcm.count != frameSamples {
+            pcm = [Int16](repeating: 0, count: frameSamples)
+        }
         let status: Int32 = frame.withUnsafeBytes { rawIn in
             pcm.withUnsafeMutableBytes { rawOut in
                 // LC3_PCM_FORMAT_S16 = 0
                 decodeFn(decoder, rawIn.baseAddress, Int32(frame.count), 0, rawOut.baseAddress, 1)
             }
         }
-        return (pcm, status == 0)
+        return status == 0
+    }
+
+    /// Decodes one LC3 frame into 480 signed 16-bit PCM samples. Returns (samples, ok).
+    func decodeS16(_ frame: Data) -> ([Int16], Bool) {
+        var pcm = [Int16](repeating: 0, count: frameSamples)
+        let ok = decodeS16(frame, into: &pcm)
+        return (pcm, ok)
+    }
+
+    /// Native liblc3 Packet Loss Concealment (PLC): passes `in = NULL, nbytes = 0` so liblc3 smoothly
+    /// extrapolates 10 ms (480 samples) from its internal MDCT state instead of injecting silence/clicks.
+    @discardableResult
+    func decodePLC(into pcm: inout [Int16]) -> Bool {
+        if pcm.count != frameSamples {
+            pcm = [Int16](repeating: 0, count: frameSamples)
+        }
+        let status: Int32 = pcm.withUnsafeMutableBytes { rawOut in
+            decodeFn(decoder, nil, 0, 0, rawOut.baseAddress, 1)
+        }
+        // liblc3 returns 1 when PLC was performed cleanly (0 or 1 are valid non-error returns).
+        return status >= 0
+    }
+
+    func decodePLC() -> ([Int16], Bool) {
+        var pcm = [Int16](repeating: 0, count: frameSamples)
+        let ok = decodePLC(into: &pcm)
+        return (pcm, ok)
     }
 
     static func levelStats(samples: [Int16]) -> (rmsDB: Double, peakDB: Double) {

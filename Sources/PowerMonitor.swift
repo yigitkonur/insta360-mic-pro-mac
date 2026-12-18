@@ -91,8 +91,8 @@ enum PowerMonitor {
             $0.uid == CoreAudioVirtualMic.deviceUID && $0.inputChannels > 0
         }.map { $0.id })
 
-        var legacyClients = [String]()
-        var hifiClients = [String]()
+        var legacyEntries = [(pid: pid_t, bundleID: String)]()
+        var hifiEntries = [(pid: pid_t, bundleID: String)]()
         var clientDataAvailable = false
         let selfBundle = Bundle.main.bundleIdentifier
         if #available(macOS 14.2, *), let processes = values(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList) {
@@ -102,11 +102,12 @@ enum PowerMonitor {
                 guard values(process, kAudioProcessPropertyIsRunningInput)?.first == 1 else { continue }
                 let bundle = AudioRouting.string(process, selector: kAudioProcessPropertyBundleID)
                 if bundle == selfBundle { continue }
+                let pid = pid_t(bitPattern: values(process, kAudioProcessPropertyPID)?.first ?? 0)
                 if !legacyTargets.isDisjoint(with: inputs) {
-                    legacyClients.append(bundle)
+                    legacyEntries.append((pid: pid, bundleID: bundle))
                 }
                 if !hifiTargets.isDisjoint(with: inputs) {
-                    hifiClients.append(bundle)
+                    hifiEntries.append((pid: pid, bundleID: bundle))
                 }
             }
         }
@@ -118,27 +119,20 @@ enum PowerMonitor {
 
         let hifiRunning = hifiTargets.contains { values($0, kAudioDevicePropertyDeviceIsRunningSomewhere)?.first == 1 }
 
-        func resolveNames(_ bundles: [String]) -> [String] {
-            guard !bundles.isEmpty else { return [] }
+        func resolveNames(_ entries: [(pid: pid_t, bundleID: String)]) -> [String] {
+            guard !entries.isEmpty else { return [] }
             var seen = Set<String>()
             var result: [String] = []
-            for bundle in bundles {
-                let name: String
-                if bundle == "cn.shandianshuo.desktop" {
-                    name = "Shandianshuo"
-                } else if !bundle.isEmpty,
-                          let localized = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.localizedName {
-                    name = localized
-                } else {
-                    name = bundle.isEmpty ? "Another App" : bundle
-                }
+            for entry in entries {
+                let name = CoreAudioVirtualMic.resolveAudioClientDisplayName(pid: entry.pid, bundleID: entry.bundleID)
                 if seen.insert(name).inserted { result.append(name) }
             }
             return result
         }
 
-        let legacyNames = resolveNames(legacyClients)
-        let hifiNames = resolveNames(hifiClients)
+        let legacyNames = resolveNames(legacyEntries)
+        let hifiNames = resolveNames(hifiEntries)
+        let legacyClients = legacyEntries.map(\.bundleID)
         return UsageSnapshot(
             activeInputClientNames: clientDataAvailable ? legacyNames : nil,
             micInputPresent: !legacyTargets.isEmpty,

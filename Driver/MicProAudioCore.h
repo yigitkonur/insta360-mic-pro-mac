@@ -7,12 +7,13 @@
 
 #include <stdint.h>
 
-#define MP_SAMPLE_RATE      48000.0
-#define MP_CHANNELS         2u
-#define MP_PERIOD_FRAMES    512u
-#define MP_DELAY_FRAMES     2048u
-#define MP_RING_FRAMES      65536u
-#define MP_MAX_IO_FRAMES    8192u
+#define MP_SAMPLE_RATE          48000.0
+#define MP_CHANNELS             2u
+#define MP_PERIOD_FRAMES        512u
+#define MP_DELAY_FRAMES         2048u
+#define MP_SAFETY_OFFSET_FRAMES 128u
+#define MP_RING_FRAMES          65536u
+#define MP_MAX_IO_FRAMES        8192u
 
 #define MP_INPUT_DEVICE     2u
 #define MP_WRITER_DEVICE    4u

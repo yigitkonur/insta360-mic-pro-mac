@@ -418,6 +418,14 @@ struct SwiftUIAudio48kView: View {
                         Label("Update Driver (\(bundled))", systemImage: "arrow.down.circle.fill")
                     }
                     .buttonStyle(.borderedProminent)
+                } else if store.bluetoothConnected && store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused && !store.lc3Active {
+                    Button {
+                        store.resumeVirtualMicAfterPause()
+                    } label: {
+                        Label("Resume 48 kHz", systemImage: "play.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
             }
 
@@ -715,12 +723,20 @@ private struct LC3StreamMetricsRow: View {
     let liveMeter: LC3LiveMeterModel
     let driverVersion: String
 
+    private var driftLabel: String {
+        let ppm = liveMeter.ringDriftPPM
+        if abs(ppm) < 0.5 { return "0 ppm" }
+        return String(format: "%+.0f ppm", ppm)
+    }
+
     var body: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 18) {
             metricCell("Driver", driverVersion)
-            metricCell("Sample Rate", "48 kHz LC3")
+            metricCell("Buffer", liveMeter.ringFillMs > 0 ? String(format: "%.0f ms", liveMeter.ringFillMs) : "—")
+            metricCell("Clock Lock", liveMeter.ringFillMs > 0 ? driftLabel : "—")
             metricCell("Frames", "\(liveMeter.frames)")
-            metricCell("Errors", "\(liveMeter.crcErrors + liveMeter.decodeErrors)")
+            metricCell("Underruns", "\(liveMeter.ringUnderruns)")
+            metricCell("PLC / Err", "\(liveMeter.plcFrames) / \(liveMeter.crcErrors + liveMeter.decodeErrors)")
             Spacer()
         }
     }

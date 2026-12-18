@@ -62,7 +62,7 @@ struct MicProMenuBarView: View {
     @AppStorage("popoverTuningExpanded") private var tuningExpanded = false
 
     private var canInteractTX: Bool {
-        store.bluetoothConnected && store.primaryControlAvailable && store.port10Authorized && !store.lc3Active
+        store.canEditTXSettings
     }
 
     var body: some View {
@@ -76,6 +76,13 @@ struct MicProMenuBarView: View {
             Divider()
 
             primarySection
+
+            switch store.micControlBanner {
+            case .busyControlOperation, .lockedByActiveAudio:
+                SwiftUIMicLockBanner(store: store, compact: true)
+            default:
+                EmptyView()
+            }
 
             if let errorText = store.inlineCommandError {
                 inlineErrorRow(errorText)
@@ -522,13 +529,17 @@ struct MicProMenuBarView: View {
                     .prominentWhenEnabled(!store.virtualMicInstalling)
                 } else if store.lc3Active {
                     Button("Pause") {
-                        store.disableVirtualMic()
+                        store.disableVirtualMic(userInitiated: true)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 } else {
-                    Button("Wake") {
-                        store.enableVirtualMic(from: .menuBar, manualPin: true)
+                    Button(store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused ? "Resume" : "Wake") {
+                        if store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused {
+                            store.resumeVirtualMicAfterPause()
+                        } else {
+                            store.enableVirtualMic(from: .menuBar, manualPin: true)
+                        }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

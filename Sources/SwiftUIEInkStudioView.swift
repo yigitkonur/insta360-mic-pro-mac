@@ -17,18 +17,24 @@ struct SwiftUIEInkStudioView: View {
     }
 
     private var canUploadWallpaper: Bool {
-        !store.busy && store.primaryControlAvailable && store.renderedPNGData != nil
+        store.canStartHeavyPort10Transfer && store.renderedPNGData != nil
     }
 
     private var uploadHelpText: String {
         if !store.primaryControlAvailable {
             return "Connect Mic Pro over Bluetooth to upload artwork"
         }
+        if store.audioActivityState.isExternalCaptureActive {
+            return "Finish recording in \(store.audioActivityState.activeClientsSummary) before uploading E-Ink artwork"
+        }
+        if store.lc3MonitorEnabled || store.isRecording48kClip {
+            return "Stop live headphone preview or test recording before uploading artwork"
+        }
         if store.renderedPNGData == nil {
             return "Render artwork first before uploading to Mic Pro"
         }
         if store.busy {
-            return "Wait for the current Mic Pro operation to finish"
+            return "Wait for \(store.activeControlOperationLabel ?? "the current Bluetooth task") to finish"
         }
         return "Back up current display and upload this artwork to Mic Pro"
     }

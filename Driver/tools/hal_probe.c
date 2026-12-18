@@ -1,5 +1,6 @@
 // Live CoreAudio HAL topology & 440 Hz loopback probe for MicProHiFiAudio.driver
 
+#include <CoreAudio/AudioServerPlugIn.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <math.h>
@@ -63,18 +64,21 @@ static int cmdInspect(void) {
     UInt32 micOut = streamCount(mic, kAudioObjectPropertyScopeOutput);
     UInt32 micDefIn = readUInt32(mic, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeInput, &ok);
     UInt32 micDefOut = readUInt32(mic, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput, &ok);
+    UInt32 micSafety = readUInt32(mic, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeInput, &ok);
+    UInt32 micClockAlg = readUInt32(mic, kAudioDevicePropertyClockAlgorithm, kAudioObjectPropertyScopeGlobal, &ok);
     double micSR = sampleRate(mic);
 
     UInt32 fdrHidden = readUInt32(feeder, kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal, &ok);
     UInt32 fdrIn = streamCount(feeder, kAudioObjectPropertyScopeInput);
     UInt32 fdrOut = streamCount(feeder, kAudioObjectPropertyScopeOutput);
     UInt32 fdrDefOut = readUInt32(feeder, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioObjectPropertyScopeOutput, &ok);
+    UInt32 fdrSafety = readUInt32(feeder, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, &ok);
     double fdrSR = sampleRate(feeder);
 
-    printf("Mic ID=%u hidden=%u inStreams=%u outStreams=%u canDefIn=%u canDefOut=%u sr=%.0f\n",
-           mic, micHidden, micIn, micOut, micDefIn, micDefOut, micSR);
-    printf("Feeder ID=%u hidden=%u inStreams=%u outStreams=%u canDefOut=%u sr=%.0f\n",
-           feeder, fdrHidden, fdrIn, fdrOut, fdrDefOut, fdrSR);
+    printf("Mic ID=%u hidden=%u inStreams=%u outStreams=%u canDefIn=%u canDefOut=%u safety=%u clockAlg=0x%08X sr=%.0f\n",
+           mic, micHidden, micIn, micOut, micDefIn, micDefOut, micSafety, micClockAlg, micSR);
+    printf("Feeder ID=%u hidden=%u inStreams=%u outStreams=%u canDefOut=%u safety=%u sr=%.0f\n",
+           feeder, fdrHidden, fdrIn, fdrOut, fdrDefOut, fdrSafety, fdrSR);
 
     if (micHidden != 0 || micIn != 1 || micOut != 0 || micDefIn != 1 || micDefOut != 0 || micSR != 48000.0 ||
         fdrHidden != 1 || fdrIn != 0 || fdrOut != 1 || fdrDefOut != 0 || fdrSR != 48000.0) {

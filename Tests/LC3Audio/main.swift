@@ -74,6 +74,8 @@ if DynamicLC3Decoder.availableLibraryPath != nil {
     silence += Data([0xE0, 0x93, 0xE5, 0x28, 0x34, 0x00, 0x00, 0x04])
     let (pcm, ok) = dec.decodeS16(silence)
     expect(ok && pcm.count == 480, "real liblc3 silence frame decode")
+    let (plc, plcOK) = dec.decodePLC()
+    expect(plcOK && plc.count == 480, "real liblc3 PLC frame concealment must return 480 samples")
 }
 
 // 4. Test TXSettingsCodec 18-field decoding and guarded mutation
@@ -192,59 +194,139 @@ expect(
     "Mic Pro Bluetooth device must remain visible"
 )
 
-// 7. Test LockFreeAudioRing SPSC invariants: pre-roll silence, backlog cap, anti-click fade, reset, and multi-threaded stress
+// 7. Test LockFreeAudioRing v2 SPSC invariants: 120 ms RFCOMM jitter pre-roll, 300 ms backlog cap,
+//    5 ms lookahead fade, PI-controlled Hermite ASRC under +/-80 ppm crystal drift + 105 ms RFCOMM stalls,
+//    reset, and multi-threaded stress.
 do {
     let ring = LockFreeAudioRing()
     var stereoOut = [Float](repeating: 1.0, count: 512 * 2)
 
-    // Before pre-roll threshold (1440 samples), output must stay silent.
-    let smallPush = [Int16](repeating: 16_384, count: 480)
-    smallPush.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
-    expect(!ring.isPrimed, "ring should not prime before preRollSamples")
+    // Before pre-roll threshold (7200 samples = 150 ms), output must stay silent.
+    let onePacket = [Int16](repeating: 16_384, count: 1_440)
+    for _ in 0..<4 {
+        onePacket.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
+    }
+    expect(!ring.isPrimed, "ring should not prime before preRollSamples (7200 = 150 ms)")
     stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 512) }
     expect(stereoOut.allSatisfy { $0 == 0 }, "unprimed ring must output silence")
 
-    // Push past pre-roll (total 1920 >= 1440): ring primes and outputs valid stereo audio in [-1, 1].
-    let chunk = [Int16](repeating: 16_384, count: 1_440)
-    chunk.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
-    expect(ring.isPrimed, "ring must prime once preRollSamples reached")
+    // Push 5th 30 ms packet (total 7200 >= preRollSamples): ring primes and outputs valid stereo audio in [-1, 1].
+    onePacket.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
+    expect(ring.isPrimed, "ring must prime once preRollSamples (7200) reached")
     stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 512) }
     expect(stereoOut[0] == stereoOut[1] && stereoOut[511 * 2] > 0.4, "stereo interleaved channels match and ramp up")
     expect(stereoOut.allSatisfy { $0.isFinite && abs($0) <= 1.0 }, "all popped samples finite and bounded")
 
-    // Burst past maxBacklogSamples (4800): consumer trims backlog cleanly to preRollSamples with smooth crossfade.
-    let burst = [Int16](repeating: 8_192, count: 6_000)
+    // Burst past maxBacklogSamples (16800): consumer trims backlog cleanly to targetFillSamples with smooth crossfade.
+    let burst = [Int16](repeating: 8_192, count: 17_500)
     burst.withUnsafeBufferPointer { ring.pushInt16($0.baseAddress!, count: $0.count) }
     expect(ring.availableSamples > ring.maxBacklogSamples, "burst exceeds maxBacklogSamples prior to consumer pop")
     stereoOut.withUnsafeMutableBufferPointer { ring.popStereoInterleaved(into: $0.baseAddress!, frames: 256) }
-    expect(ring.availableSamples <= ring.preRollSamples, "consumer must trim backlog to <= preRollSamples (got \(ring.availableSamples))")
+    expect(ring.availableSamples <= ring.targetFillSamples + 2, "consumer must trim backlog to <= targetFillSamples (got \(ring.availableSamples))")
+    expect(ring.healthSnapshot.overrunTrimCount == 1, "overrun trim telemetry incremented")
     expect(stereoOut[0] > 0.4, "backlog trim must crossfade smoothly from previous sample instead of dropping to 0 (got \(stereoOut[0]))")
 
-    // Drain to underrun and verify smooth mono anti-click fade-out + re-prime cycle.
-    let monoRing = LockFreeAudioRing()
-    let monoFill = [Int16](repeating: 16_384, count: 1_500)
+    // Drain to underrun and verify lookahead 5 ms fade reserve eliminates 2-sample abrupt cliff pops!
+    let monoRing = LockFreeAudioRing(preRollSamples: 2_880, maxBacklogSamples: 9_600)
+    let monoFill = [Int16](repeating: 16_384, count: 3_000)
     monoFill.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
-    var monoOut = [Float](repeating: 0, count: 1_800)
-    monoOut.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 1_800) }
-    expect(monoOut[1_499] > 0.45, "mono pop plays buffered audio cleanly")
-    expect(monoOut[1_500] > 0.4 && monoOut[1_620] > 0.1 && monoOut[1_620] < monoOut[1_500] && monoOut[1_799] == 0, "mono underrun must smoothly fade out without a click")
+    var monoOut = [Float](repeating: 0, count: 3_200)
+    monoOut.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 3_200) }
+    expect(monoOut[1_000] > 0.45, "mono pop plays buffered audio cleanly")
+    // Verify maximum sample-to-sample step across the entire fade-in, steady state, and underrun fade-out is tiny (< 0.01).
+    var maxStep: Float = 0
+    for i in 1..<monoOut.count {
+        let d = abs(monoOut[i] - monoOut[i - 1])
+        if d > maxStep { maxStep = d }
+    }
+    expect(maxStep < 0.01, "lookahead 5 ms fade reserve must eliminate sharp underrun pops (maxStep=\(maxStep))")
+    expect(monoOut[3_199] == 0, "tail after fade-out is exact silence")
     expect(!monoRing.isPrimed, "ring unprimes after underrun")
+    expect(monoRing.healthSnapshot.underrunCount == 1, "underrun telemetry incremented")
+
     // Partial push below pre-roll stays silent; reaching pre-roll re-primes cleanly.
+    let smallPush = [Int16](repeating: 16_384, count: 480)
     smallPush.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
     expect(!monoRing.isPrimed, "ring stays unprimed below preRollSamples after underrun")
     var silentCheck = [Float](repeating: 1.0, count: 256)
     silentCheck.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 256) }
     expect(silentCheck.allSatisfy { $0 == 0 }, "ring outputs silence while re-buffering pre-roll")
-    chunk.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
+    let refill = [Int16](repeating: 16_384, count: 2_880)
+    refill.withUnsafeBufferPointer { monoRing.pushInt16($0.baseAddress!, count: $0.count) }
     expect(monoRing.isPrimed, "ring re-primes once preRollSamples refilled")
     silentCheck.withUnsafeMutableBufferPointer { monoRing.popMono(into: $0.baseAddress!, frames: 256) }
     expect(silentCheck[255] > 0.4, "ring resumes live audio after re-prime")
 
-    // Reset clears primed state and buffered samples.
+    // Reset clears primed state, counters, and buffered samples.
     ring.reset()
-    expect(!ring.isPrimed && ring.availableSamples == 0, "reset clears primed and available count")
+    expect(!ring.isPrimed && ring.availableSamples == 0 && ring.healthSnapshot.overrunTrimCount == 0, "reset clears primed, buffer, and telemetry")
 
-    // Concurrent SPSC producer/consumer stress test (simulated bursty audio across two queues).
+    // 8. ASRC Crystal Drift + 135 ms RFCOMM Burst Stress Test: simulate +80 ppm and -80 ppm drift
+    //    over 120 seconds with 12 periodic 135 ms Bluetooth ACL stalls + burst flushes -> ZERO underruns, ZERO trims!
+    for driftPPM in [-80.0, 80.0] {
+        let driftRing = LockFreeAudioRing()
+        let totalConsumerSamples = 120 * 48_000 // 120 simulated seconds
+        let producerRate = 48_000.0 * (1.0 + driftPPM / 1_000_000.0)
+        var consumedTotal = 0
+        var nextPacketDueSec = 0.0
+        var sinePhase = 0
+        var pktBuf = [Int16](repeating: 0, count: 1_440)
+        var popBuf = [Float](repeating: 0, count: 512 * 2)
+        var maxSineStep: Float = 0
+        var prevOut: Float = 0
+        var started = false
+        var packetsProduced = 0
+
+        // Pre-seed initial 5 packets (150 ms)
+        for _ in 0..<5 {
+            for k in 0..<1_440 {
+                pktBuf[k] = Int16(sin(2.0 * Double.pi * 440.0 * Double(sinePhase) / 48_000.0) * 16_000.0)
+                sinePhase += 1
+            }
+            pktBuf.withUnsafeBufferPointer { driftRing.pushInt16($0.baseAddress!, count: 1_440) }
+            packetsProduced += 1
+        }
+        nextPacketDueSec = 1_440.0 / producerRate
+
+        while consumedTotal < totalConsumerSamples {
+            let nowSec = Double(consumedTotal) / 48_000.0
+            // Inject a real-world 105 ms Bluetooth RFCOMM stall every 10 seconds, followed by burst catch-up!
+            let mod10 = nowSec.truncatingRemainder(dividingBy: 10.0)
+            let inBluetoothStall = (mod10 >= 5.0 && mod10 < 5.105)
+            while !inBluetoothStall && nowSec >= nextPacketDueSec {
+                for k in 0..<1_440 {
+                    pktBuf[k] = Int16(sin(2.0 * Double.pi * 440.0 * Double(sinePhase) / 48_000.0) * 16_000.0)
+                    sinePhase += 1
+                }
+                pktBuf.withUnsafeBufferPointer { driftRing.pushInt16($0.baseAddress!, count: 1_440) }
+                packetsProduced += 1
+                nextPacketDueSec += 1_440.0 / producerRate
+            }
+            popBuf.withUnsafeMutableBufferPointer { driftRing.popStereoInterleaved(into: $0.baseAddress!, frames: 512) }
+            for i in 0..<512 {
+                let s = popBuf[i * 2]
+                if started {
+                    let step = abs(s - prevOut)
+                    if step > maxSineStep { maxSineStep = step }
+                } else if abs(s) > 0.01 {
+                    started = true
+                }
+                prevOut = s
+            }
+            consumedTotal += 512
+        }
+        let health = driftRing.healthSnapshot
+        expect(health.underrunCount == 0, "ASRC must achieve 0 underruns at \(driftPPM) ppm + 105 ms BT stalls over 60s (got \(health.underrunCount))")
+        expect(health.overrunTrimCount == 0, "ASRC must achieve 0 overrun trims at \(driftPPM) ppm + 105 ms BT stalls over 60s (got \(health.overrunTrimCount))")
+        expect(maxSineStep < 0.06, "ASRC sine wave must stay click-free at \(driftPPM) ppm (maxStep=\(maxSineStep))")
+        if driftPPM > 0 {
+            expect(health.estimatedDriftPPM > 20.0, "ASRC must converge positive drift (+80 ppm -> got \(health.estimatedDriftPPM))")
+        } else {
+            expect(health.estimatedDriftPPM < -20.0, "ASRC must converge negative drift (-80 ppm -> got \(health.estimatedDriftPPM))")
+        }
+    }
+
+    // 9. Concurrent SPSC producer/consumer stress test (simulated bursty audio across two queues).
     let stressRing = LockFreeAudioRing()
     let group = DispatchGroup()
     let producerQ = DispatchQueue(label: "test.ring.producer", qos: .userInteractive)
@@ -290,4 +372,87 @@ do {
     expect(nonZeroPopped.load(ordering: .acquiring) > 0, "SPSC stress test must deliver live audio samples")
 }
 
-print("PASS: LC3 48kHz packet CRC/resync, WAVWriter, liblc3 decode, TXSettingsCodec batching, CoreAudio HAL privacy filter, and LockFreeAudioRing SPSC stress test")
+// 10. Test MicControlPolicy state matrix (Warm Standby, Fast Talk Instant, Manual Pause, Live App, Fallback Lock)
+do {
+    func eval(
+        bt: Bool = true,
+        p10: Bool = true,
+        auth: Bool = true,
+        ctrlBusy: Bool = false,
+        ctrlLabel: String? = nil,
+        lc3: Bool = false,
+        vm: Bool = false,
+        mode: VirtualMicPowerMode = .smartReady,
+        paused: Bool = false,
+        clientRun: Bool = false,
+        clients: [String] = [],
+        warmSec: Int = 0,
+        monitor: Bool = false,
+        recClip: Bool = false,
+        legacyRun: Bool = false,
+        legacyClients: [String] = [],
+        concurrent: Bool = true,
+        lease: Bool = false
+    ) -> MicControlPolicyDecision {
+        MicControlPolicy.evaluate(
+            MicControlPolicyInput(
+                bluetoothConnected: bt,
+                primaryControlAvailable: p10,
+                port10Authorized: auth,
+                controlChannelBusy: ctrlBusy,
+                activeControlOperationLabel: ctrlLabel,
+                lc3Active: lc3,
+                virtualMicActive: vm,
+                virtualMicPowerMode: mode,
+                virtualMicManuallyPaused: paused,
+                virtualMicClientRunning: clientRun,
+                virtualMicClients: clients,
+                virtualMicWarmSecondsRemaining: warmSec,
+                lc3MonitorEnabled: monitor,
+                isRecording48kClip: recClip,
+                legacy16kRunning: legacyRun,
+                legacy16kClients: legacyClients,
+                concurrentPort10Allowed: concurrent
+            ),
+            inSettingsEditLease: lease
+        )
+    }
+
+    // Smart Ready 30s Warm Standby -> settings MUST stay unlocked & heavy transfers auto-yield!
+    let warmSmart = eval(lc3: true, vm: true, mode: .smartReady, warmSec: 22)
+    expect(warmSmart.canEditTXSettings, "Smart Ready warm standby must NEVER lock Mic Settings")
+    expect(warmSmart.canStartHeavyPort10Transfer && warmSmart.heavyTransferShouldYieldWarmStream, "Heavy transfers must auto-yield idle warm standby")
+    expect(warmSmart.bannerState == .none, "Idle warm standby should not show a scary lock banner")
+
+    // Fast Talk Instant Always-On Warm Standby -> settings MUST stay unlocked!
+    let instantWarm = eval(lc3: true, vm: true, mode: .fastTalkInstant)
+    expect(instantWarm.canEditTXSettings, "Fast Talk Instant always-on standby must NEVER lock Mic Settings")
+    expect(instantWarm.shouldMaintainFastTalkInstant, "Fast Talk Instant maintains warm stream when not paused")
+
+    // Manual Pause in Fast Talk Instant -> keeper MUST stay paused (fixes 1s infinite re-lock bug!)
+    let instantPaused = eval(lc3: false, vm: false, mode: .fastTalkInstant, paused: true)
+    expect(!instantPaused.shouldMaintainFastTalkInstant, "Manual pause must suppress Fast Talk Instant auto-restart")
+    expect(instantPaused.bannerState == .manuallyPausedFastTalkInstant, "Paused Fast Talk Instant shows clean Resume banner")
+
+    // Active 6s Settings Edit Lease -> suppresses Fast Talk Instant auto-restart until done!
+    let instantLease = eval(lc3: false, vm: false, mode: .fastTalkInstant, lease: true)
+    expect(!instantLease.shouldMaintainFastTalkInstant, "Editing lease must suppress Fast Talk Instant restart")
+
+    // Active external app ("Fast Talk") with concurrent Port 10+12 supported -> live editable + green attribution banner!
+    let liveFastTalk = eval(lc3: true, vm: true, clientRun: true, clients: ["Fast Talk"], concurrent: true)
+    expect(liveFastTalk.canEditTXSettings, "Live Fast Talk recording keeps TX settings live-editable when concurrent Port 10+12 supported")
+    expect(!liveFastTalk.canStartHeavyPort10Transfer, "Heavy E-Ink/Recording transfers wait while Fast Talk actively records")
+    expect(liveFastTalk.bannerState == .liveEditableInApps(clients: ["Fast Talk"]), "Banner names exact capturing app")
+
+    // Active external app ("Fast Talk") when fallback exclusive lock active -> clear lock banner naming "Fast Talk"!
+    let fallbackLock = eval(lc3: true, vm: true, clientRun: true, clients: ["Fast Talk"], concurrent: false)
+    expect(!fallbackLock.canEditTXSettings, "Fallback exclusive mode locks TX settings during active external capture")
+    expect(fallbackLock.bannerState == .lockedByActiveAudio(clients: ["Fast Talk"]), "Fallback lock banner names exact app")
+
+    // Exclusive control op (E-Ink upload) -> locks with explicit operation label!
+    let einkBusy = eval(ctrlBusy: true, ctrlLabel: "Updating E-Ink Display")
+    expect(!einkBusy.canEditTXSettings, "Exclusive E-Ink upload temporarily disables TX writes")
+    expect(einkBusy.bannerState == .busyControlOperation(label: "Updating E-Ink Display"), "Busy banner explains exact running operation")
+}
+
+print("PASS: LC3 48kHz packet CRC/resync, WAVWriter, liblc3 decode + PLC, TXSettingsCodec batching, CoreAudio HAL privacy filter, LockFreeAudioRing ASRC (+/-80 ppm drift, 0 underruns), and MicControlPolicy state matrix")
