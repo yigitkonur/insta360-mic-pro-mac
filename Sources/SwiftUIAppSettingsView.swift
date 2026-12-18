@@ -91,19 +91,17 @@ struct MicProAppSettingsView: View {
                     }
                 }
 
-                Picker("Activation Mode", selection: Binding(
-                    get: { store.virtualMicPowerMode },
-                    set: { store.setVirtualMicPowerMode($0) }
+                Toggle(isOn: Binding(
+                    get: { store.virtualMicPowerMode == .fastTalkInstant },
+                    set: { store.setVirtualMicPowerMode($0 ? .fastTalkInstant : .smartReady) }
                 )) {
-                    ForEach(VirtualMicPowerMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep microphone always ready")
+                        Text("Fastest wake when reconnecting or speaking — uses more battery.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .pickerStyle(.segmented)
-
-                Text(store.virtualMicPowerMode.shortSubtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 Toggle("Auto-select “\(CoreAudioVirtualMic.deviceName)” on connect", isOn: $store.virtualMicAutoDefaultInput)
             }

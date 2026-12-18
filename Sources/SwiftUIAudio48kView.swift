@@ -8,7 +8,6 @@ struct SwiftUIAudio48kView: View {
     @State private var showClipPlayer = false
     @State private var selectedClipURL: URL?
     @State private var showUninstallConfirm = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activePlayerURL: URL? {
         selectedClipURL ?? store.playingTakeURL ?? store.lc3LastSavedURL ?? store.lc3RecentTakes.first?.url
@@ -24,33 +23,9 @@ struct SwiftUIAudio48kView: View {
     }
 
     var body: some View {
-        Group {
-            if store.hdAudioSubTab == .compare {
-                ScrollView {
-                    SwiftUIAudioComparisonView(store: store, studio: store.comparisonStudio)
-                        .padding(16)
-                }
-                .transition(.opacity)
-            } else {
-                nativeStudioForm
-                    .transition(.opacity)
-            }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.hdAudioSubTab)
-        .navigationTitle("HD Audio")
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("HD Audio Mode", selection: $store.hdAudioSubTab) {
-                    ForEach(HDAudioSubTab.allCases) { tab in
-                        Text(tab.title).tag(tab)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-        }
-        .onAppear {
+        nativeStudioForm
+            .navigationTitle("HD Audio")
+            .onAppear {
             store.refreshDriverStatus()
         }
         .onChange(of: store.lc3LastSavedURL) { _, newURL in
@@ -165,30 +140,18 @@ struct SwiftUIAudio48kView: View {
             // Section 3: Core Activation & Input Preference
             if store.driverState.isUsable {
                 Section("Mode") {
-                    LabeledContent {
-                        Picker("Activation", selection: Binding(
-                            get: { store.virtualMicPowerMode },
-                            set: { store.setVirtualMicPowerMode($0) }
-                        )) {
-                            ForEach(VirtualMicPowerMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .fixedSize()
-                    } label: {
+                    Toggle(isOn: Binding(
+                        get: { store.virtualMicPowerMode == .fastTalkInstant },
+                        set: { store.setVirtualMicPowerMode($0 ? .fastTalkInstant : .smartReady) }
+                    )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Activation")
-                            Text(
-                                store.virtualMicPowerMode == .fastTalkInstant
-                                    ? "Stays warm continuously for instant zero-latency capture."
-                                    : "Starts on demand when an app records and sleeps after 30s."
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            Text("Keep microphone always ready")
+                            Text("Fastest wake when reconnecting or speaking — uses more battery.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
+                    .help("Stays warm in the background for instant capture. Turn off to start only when an app records.")
 
                     Toggle("Auto-select as Mac Input on connect", isOn: $store.virtualMicAutoDefaultInput)
                         .help("Automatically selects “\(CoreAudioVirtualMic.deviceName)” when Mic Pro connects, and restores your previous microphone on disconnect.")
@@ -273,6 +236,16 @@ struct SwiftUIAudio48kView: View {
                     .padding(.vertical, 4)
                 }
                 .disclosureGroupStyle(WholeRowDisclosureGroupStyle())
+                .font(.caption)
+
+                LabeledContent("Compare 16 kHz vs 48 kHz") {
+                    Button("Open Window…") {
+                        store.requestOpenCompareWindow()
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                    .help("Compare 16 kHz Bluetooth calls against 48 kHz wireless audio in a separate window")
+                }
                 .font(.caption)
             }
         }

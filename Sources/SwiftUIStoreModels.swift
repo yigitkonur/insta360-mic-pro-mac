@@ -63,19 +63,6 @@ enum StudioSection: String, CaseIterable, Identifiable {
     }
 }
 
-enum HDAudioSubTab: String, CaseIterable, Identifiable {
-    case studio = "studio"
-    case compare = "compare"
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .studio: return "48 kHz Mic"
-        case .compare: return "Compare"
-        }
-    }
-}
-
 enum EInkCreatorMode: String, CaseIterable, Identifiable {
     case aiGenerate
     case photo

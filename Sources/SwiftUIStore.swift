@@ -14,6 +14,7 @@ final class MicProStore {
     var selectedSection: StudioSection = .overview
     var studioOpenRequestToken: UInt64 = 0
     var settingsOpenRequestToken: UInt64 = 0
+    var compareOpenRequestToken: UInt64 = 0
     let updater = AppUpdater()
 
     // Connection & Hardware Status
@@ -87,7 +88,6 @@ final class MicProStore {
     var lc3MonitorEnabled = false
     var lc3OverlayRecording = false
     var lc3TargetDuration: TimeInterval?
-    var hdAudioSubTab: HDAudioSubTab = .studio
     var showPostInstallSoundCheck = false
     var userManuallySelectedLegacyInput = false
 
@@ -526,6 +526,10 @@ final class MicProStore {
 
     func requestOpenSettings() {
         settingsOpenRequestToken &+= 1
+    }
+
+    func requestOpenCompareWindow() {
+        compareOpenRequestToken &+= 1
     }
 
     // MARK: - Native Toolbar Status & Alerts

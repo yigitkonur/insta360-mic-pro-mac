@@ -396,6 +396,12 @@ extension Probe {
                 }
                 agentReply(id, ["ok": true, "action": "open-settings"])
             }
+            else if action == "open-compare" {
+                Task { @MainActor in
+                    self.studioStore.requestOpenCompareWindow()
+                }
+                agentReply(id, ["ok": true, "action": "open-compare"])
+            }
             else if action == "vibrate" { startAgentPulse(id: id) }
             else if action == "blink" {
                 if let raw = object["duration"], !(raw is NSNumber) { agentReply(id, ["ok": false, "error": "invalid_duration"]) }

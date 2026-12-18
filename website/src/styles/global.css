@@ -2646,7 +2646,7 @@ body.has-hero-cta-visible .topbar-cta {
   height: auto;
   object-fit: contain;
   border-radius: 10px;
-  box-shadow: 0 22px 48px rgba(11, 13, 18, 0.22);
+  box-shadow: 0 22px 48px rgba(11, 13, 18, 0.16), 0 0 0 1px rgba(11, 13, 18, 0.08);
 }
 
 .app-stage-img.is-popover {

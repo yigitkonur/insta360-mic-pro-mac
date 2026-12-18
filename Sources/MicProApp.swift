@@ -24,6 +24,23 @@ struct MicProApp: App {
             MicProCommands(store: probe.studioStore)
         }
 
+        Window("Audio Quality Compare", id: "audio-compare") {
+            ScrollView {
+                SwiftUIAudioComparisonView(store: probe.studioStore, studio: probe.studioStore.comparisonStudio)
+                    .padding(16)
+            }
+            .frame(minWidth: 580, minHeight: 180)
+            .onAppear {
+                probe.studioStore.syncFromProbe()
+            }
+            .onDisappear {
+                probe.restoreAccessoryPolicyIfNoNormalWindows()
+            }
+        }
+        .defaultSize(width: 700, height: 215)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
         Settings {
             MicProAppSettingsView(store: probe.studioStore)
                 .onAppear {
@@ -60,6 +77,7 @@ struct MicProMenuBarLabel: View {
     @Environment(\.openSettings) private var openSettings
     @State private var lastStudioToken: UInt64 = 0
     @State private var lastSettingsToken: UInt64 = 0
+    @State private var lastCompareToken: UInt64 = 0
 
     private var iconName: String {
         if store.usbVolumeName != nil { return "externaldrive.fill" }
@@ -94,6 +112,9 @@ struct MicProMenuBarLabel: View {
         .onChange(of: store.settingsOpenRequestToken) { _, _ in
             drainPendingOpenRequests()
         }
+        .onChange(of: store.compareOpenRequestToken) { _, _ in
+            drainPendingOpenRequests()
+        }
     }
 
     private func drainPendingOpenRequests() {
@@ -104,6 +125,10 @@ struct MicProMenuBarLabel: View {
         if store.settingsOpenRequestToken != lastSettingsToken {
             lastSettingsToken = store.settingsOpenRequestToken
             presentSettingsWindow()
+        }
+        if store.compareOpenRequestToken != lastCompareToken {
+            lastCompareToken = store.compareOpenRequestToken
+            presentCompareWindow()
         }
     }
 
@@ -150,6 +175,21 @@ struct MicProMenuBarLabel: View {
             }
         }
     }
+
+    private func presentCompareWindow() {
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "audio-compare")
+        NSApp.activate(ignoringOtherApps: true)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(90))
+            NSApp.activate(ignoringOtherApps: true)
+            if let win = NSApp.windows.first(where: { $0.title == "Audio Quality Compare" || $0.identifier?.rawValue.contains("audio-compare") == true }) {
+                win.deminiaturize(nil)
+                win.makeKeyAndOrderFront(nil)
+                win.orderFrontRegardless()
+            }
+        }
+    }
 }
 
 /// Native macOS Main Menu Bar Commands (`Microphone` menu + keyboard shortcuts).
@@ -171,13 +211,13 @@ struct MicProCommands: Commands {
                 }
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.lc3Active)
+            .disabled(!store.canEditTXSettings)
 
             Button(store.internalRecording ? "Stop On-Device Recording" : "Start On-Device Recording") {
                 store.setTXSetting(group: .txCommon, field: "recording", value: store.internalRecording ? "off" : "on")
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(!store.bluetoothConnected || !store.port10Authorized || store.lc3Active)
+            .disabled(!store.canEditTXSettings)
 
             Divider()
 
@@ -201,6 +241,10 @@ struct MicProCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(store.busy)
+
+            Button("Compare 16 kHz vs 48 kHz…") {
+                store.requestOpenCompareWindow()
+            }
 
             Divider()
 
