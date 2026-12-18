@@ -21,6 +21,8 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     private var lastCommandSpec: (cmd: UInt16, body: Data)?
     private var commandRetryCount = 0
     private var channelReopenRetried = false
+    private var passiveWatch = false
+    private var physicalPressConfirmed = false
     private var reopenScheduleToken: UInt64 = 0
     private var writeGeneration: UInt64 = 0
     private let rfcommWriteQueue = DispatchQueue(label: "com.yigitkonur.micpro.port10-write", qos: .userInitiated)
@@ -57,14 +59,26 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     var active: Bool { mode != .idle }
     var hasWarmChannel: Bool { mode == .idle && channel != nil }
     var waitingForPowerButton: Bool { stage == "waiting_button" }
+    var isPassiveUnlockWatch: Bool { active && mode == .authorize && stage == "waiting_button" && passiveWatch }
+    var isCheckingInitialAuth: Bool {
+        active && mode == .authorize && passiveWatch && (stage == "opening" || stage == "reopening" || stage == "identity" || stage == "auth")
+    }
 
     init(probe: Probe) {
         self.probe = probe
         super.init()
     }
 
-    func startAuthorize(id: String?, timeout: TimeInterval = 90) {
-        start(id: id, mode: .authorize, timeout: max(10, min(180, timeout)))
+    func startAuthorize(id: String?, timeout: TimeInterval = 90, passiveWatch: Bool = false) {
+        start(id: id, mode: .authorize, timeout: max(10, min(180, timeout)), passiveWatch: passiveWatch)
+    }
+
+    @discardableResult
+    func cancelPassiveWatch() -> Bool {
+        guard isPassiveUnlockWatch || isCheckingInitialAuth else { return false }
+        let hadChannel = channel != nil
+        finish(error: "cancelled_silently")
+        return hadChannel
     }
 
     func startSettingsGet(id: String?) {
@@ -126,6 +140,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         id: String?,
         mode: Mode,
         timeout: TimeInterval,
+        passiveWatch: Bool = false,
         batch: (group: TXSettingsCodec.Group, changes: [(String, String)])? = nil,
         completion: (([String: Any]) -> Void)? = nil
     ) {
@@ -134,6 +149,13 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
             completion?(reply)
             onCompleted?(mode, reply)
             return
+        }
+        // Automatically yield a passive 0x100E listener if a real user/control operation arrives.
+        let yieldedPassiveChannel: Bool
+        if active && (isPassiveUnlockWatch || isCheckingInitialAuth) && (mode != .authorize || !passiveWatch) {
+            yieldedPassiveChannel = cancelPassiveWatch()
+        } else {
+            yieldedPassiveChannel = false
         }
         guard !active, !probe.controlTransactionBusy else {
             let reply: [String: Any] = ["ok": false, "error": "busy"]
@@ -158,6 +180,8 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         }
         // Only mutate session fields AFTER all busy/connection guards succeed so an active transaction is never clobbered.
         self.waitTimeout = timeout
+        self.passiveWatch = (mode == .authorize) && passiveWatch
+        self.physicalPressConfirmed = false
         self.asyncCompletion = completion
         if let batch {
             self.setGroup = batch.group
@@ -208,14 +232,14 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
             return
         }
 
-        let closedStale = channel != nil
+        let closedStale = yieldedPassiveChannel || channel != nil
         if let stale = channel {
             channel = nil
             stale.setDelegate(nil)
             _ = stale.close()
         }
 
-        setStage("opening", "Connecting to microphone…")
+        setStage("opening", passiveWatch ? "Checking microphone controls…" : "Connecting to microphone…")
 
         probe.log("Port 10 direct session starting (\(mode))")
         let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
@@ -409,6 +433,7 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
     private func handleFrame(_ frame: Frame) {
         guard frame.sequence >> 14 == 0 else { return }
         if frame.command == 0x100E && stage == "waiting_button", let id = identity {
+            physicalPressConfirmed = true
             probe?.log("Port 10: received 0x100E physical power-button confirmation!")
             setStage("auth_recheck", "Power button confirmed! Reading full 18 settings…")
             send(0x100D, body: id)
@@ -615,9 +640,13 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         lastCommandSentAt = nil
         lastCommandSpec = nil
         setStage("idle", error == nil ? "Complete" : "Error: \(error!)")
+        let wasPassiveWatch = passiveWatch
+        let wasPhysicalPress = physicalPressConfirmed
+        passiveWatch = false
+        physicalPressConfirmed = false
         if error == nil {
             probe?.consecutiveTelemetryTimeouts = 0
-            if finishedMode == .settingsGet {
+            if finishedMode == .settingsGet || finishedMode == .authorize {
                 probe?.lastTelemetryAttempt = Date()
             }
         }
@@ -632,6 +661,8 @@ final class Port10DirectSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @un
         if let error = error { reply["error"] = error }
         if finishedMode == .authorize || finishedMode == .settingsGet {
             reply["authorized"] = error == nil
+            reply["passive_watch"] = wasPassiveWatch
+            reply["physical_press"] = wasPhysicalPress
             if let c = commonData, let decoded = try? TXSettingsCodec.decode(group: .txCommon, data: c) {
                 reply["tx_common"] = decoded
                 reply["tx_common_hex"] = c.map { String(format: "%02x", $0) }.joined(separator: " ")

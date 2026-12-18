@@ -222,28 +222,28 @@ struct MicProStudioRootView: View {
     @ViewBuilder
     private func sidebarBadge(for section: StudioSection) -> some View {
         switch section {
-        case .audio48k where store.isRecording48kClip:
+        case .audio48k where store.bluetoothConnected && store.isRecording48kClip:
             Text("REC")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Color.red, in: Capsule())
-        case .audio48k where store.virtualMicClientRunning || store.lc3MonitorEnabled:
+        case .audio48k where store.bluetoothConnected && (store.virtualMicClientRunning || store.lc3MonitorEnabled):
             Text("LIVE")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(store.virtualMicClientRunning ? Color.green : Color.accentColor, in: Capsule())
-        case .audio48k where store.isMicActiveInOtherApp:
+        case .audio48k where store.bluetoothConnected && store.isMicActiveInOtherApp:
             Text("16K")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(.orange)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(Color.orange.opacity(0.16), in: Capsule())
-        case .settings where store.bluetoothConnected && !store.port10Authorized:
+        case .settings where store.bluetoothConnected && !store.port10Authorized && !store.checkingPort10Auth:
             Image(systemName: "lock.fill")
                 .font(.caption2)
                 .foregroundStyle(.orange)

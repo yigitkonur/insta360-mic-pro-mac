@@ -1,12 +1,36 @@
 import Foundation
 
 extension MicProStore {
+    // MARK: - Recordings Access Guard (Quiet & Non-Alarming)
+
+    var recordingsPausedReason: String? {
+        MicControlPolicy.recordingsPausedReason(
+            bluetoothConnected: bluetoothConnected,
+            internalRecording: internalRecording,
+            activityState: audioActivityState
+        )
+    }
+
+    var isRecordingsAccessPaused: Bool {
+        recordingsPausedReason != nil
+    }
+
     // MARK: - Recordings Actions (Bluetooth Wireless)
 
     func refreshRecordings() {
         guard probe != nil, recordingRequestID == nil else { return }
         guard bluetoothConnected, primaryControlAvailable else {
-            recordingScanError = "Connect your Mic Pro over Bluetooth to list recordings."
+            if isRecordingsAccessPaused {
+                recordingScanError = nil
+                recordingsStatus = ""
+            } else {
+                recordingScanError = "Connect your Mic Pro over Bluetooth to list recordings."
+                recordingsStatus = ""
+            }
+            return
+        }
+        if recordingsPausedReason != nil {
+            recordingScanError = nil
             recordingsStatus = ""
             return
         }
@@ -25,8 +49,9 @@ extension MicProStore {
     func downloadRecording(_ row: RecordingRow) {
         guard probe != nil, recordingRequestID == nil else { return }
         guard let fid = row.fileID else { return }
-        if internalRecording {
-            recordingScanError = "Stop onboard recording on Mic Pro before transferring files over Bluetooth."
+        if let paused = recordingsPausedReason {
+            recordingScanError = nil
+            setToolbarStatus(paused, autoDismissSeconds: 4.0)
             return
         }
         let id = UUID().uuidString
@@ -48,18 +73,24 @@ extension MicProStore {
     private func dispatchBluetoothRecordingRequest(id: String, fileID: UInt32?, fragment: UInt16?) {
         Task { @MainActor [weak self] in
             guard let self, let probe = self.probe else { return }
-            if self.audioActivityState.isExternalCaptureActive {
+            if self.recordingsPausedReason != nil {
                 self.recordingRequestID = nil
                 self.recordingTransferActive = false
                 self.isScanningRecordingList = false
-                let msg = "Pause recording in \(self.audioActivityState.activeClientsSummary) before transferring files over Bluetooth."
-                self.recordingScanError = msg
-                self.recordingsStatus = msg
+                self.recordingScanError = nil
+                self.recordingsStatus = ""
                 return
             }
+            var yieldedWait = false
             if self.controlPolicy.heavyTransferShouldYieldWarmStream {
                 self.yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 30.0)
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                yieldedWait = true
+            }
+            if probe.port10Session?.cancelPassiveWatch() == true {
+                yieldedWait = true
+            }
+            if yieldedWait {
+                try? await Task.sleep(nanoseconds: 350_000_000)
             }
             for _ in 0..<30 {
                 if self.recordingRequestID != id { return }
@@ -176,10 +207,15 @@ extension MicProStore {
             }
         } else {
             let err = (payload["error"] as? String) ?? "Bluetooth transfer incomplete."
-            recordingScanError = err
-            recordingsStatus = err
-            if wasListScan { hasScannedRecordings = true }
-            setToolbarStatus("Recordings: \(err)", autoDismissSeconds: 4.5)
+            if isRecordingsAccessPaused {
+                recordingScanError = nil
+                recordingsStatus = ""
+            } else {
+                recordingScanError = err
+                recordingsStatus = err
+                setToolbarStatus("Recordings: \(err)", autoDismissSeconds: 4.5)
+            }
+            if wasListScan && !isRecordingsAccessPaused { hasScannedRecordings = true }
         }
     }
 }

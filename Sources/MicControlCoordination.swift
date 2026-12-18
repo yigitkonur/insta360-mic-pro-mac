@@ -198,4 +198,22 @@ enum MicControlPolicy {
             shouldMaintainFastTalkInstant: shouldMaintainInstant
         )
     }
+
+    static func recordingsPausedReason(
+        bluetoothConnected: Bool,
+        internalRecording: Bool,
+        activityState: HDAudioActivityState
+    ) -> String? {
+        guard bluetoothConnected else { return nil }
+        if internalRecording {
+            return "On-device recording is active. Recordings become available here once recording stops."
+        }
+        if activityState.isExternalCaptureActive {
+            return "Bluetooth file access pauses while \(activityState.activeClientsSummary) is using the microphone so live audio stays uninterrupted."
+        }
+        if case .localAudition = activityState {
+            return "Pause live headphone audition or test clip recording to browse files over Bluetooth."
+        }
+        return nil
+    }
 }

@@ -36,8 +36,10 @@ extension MicProStore {
         case .startLC3Recording:
             startLC3RecordingUnchecked()
         case .disconnectBluetooth:
+            _ = probe?.port10Session?.cancelPassiveWatch()
             probe?.toggleBluetooth()
         case .handoffToPhone:
+            _ = probe?.port10Session?.cancelPassiveWatch()
             probe?.toggleDeviceOwnership()
         }
     }
@@ -50,13 +52,28 @@ extension MicProStore {
             return
         }
         clearInlineCommandError()
-        probe?.vibrateAndReconnect()
+        let yielded = probe?.port10Session?.cancelPassiveWatch() == true
+        if yielded {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.probe?.vibrateAndReconnect()
+            }
+        } else {
+            probe?.vibrateAndReconnect()
+        }
         setToolbarStatus("Sending vibration cue…", autoDismissSeconds: 6)
     }
 
     func triggerBlink() {
         clearInlineCommandError()
-        probe?.startAgentBlink(id: UUID().uuidString, duration: strobeHoldSeconds, cycles: strobeCycles)
+        let yielded = probe?.port10Session?.cancelPassiveWatch() == true
+        if yielded {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self else { return }
+                self.probe?.startAgentBlink(id: UUID().uuidString, duration: self.strobeHoldSeconds, cycles: self.strobeCycles)
+            }
+        } else {
+            probe?.startAgentBlink(id: UUID().uuidString, duration: strobeHoldSeconds, cycles: strobeCycles)
+        }
         setToolbarStatus("Flashing status lights (\(strobeCycles)×)…", autoDismissSeconds: 6)
     }
 
@@ -98,6 +115,7 @@ extension MicProStore {
             requestGuardedAction(.handoffToPhone, from: surface)
         } else {
             lastConnectSurface = surface
+            _ = probe?.port10Session?.cancelPassiveWatch()
             probe?.toggleDeviceOwnership()
         }
     }
@@ -116,15 +134,56 @@ extension MicProStore {
 
     // MARK: - Port 10 Auth & Confirmed-State Serial DeviceCommandLane
 
+    /// Immediately checks Port 10 authorization (0x100D) on Bluetooth connect and automatically
+    /// keeps listening for an unsolicited 0x100E hardware Power-button event if confirmation is needed.
+    func triggerAutoPort10UnlockCheckIfNeeded() {
+        guard bluetoothConnected,
+              primaryControlAvailable,
+              !port10Authorized,
+              !port10AuthCheckedThisConnection,
+              !handoffSuppressed,
+              !isMicActiveInOtherApp,
+              !busy,
+              !recordingTransferActive,
+              let probe = probe else { return }
+        if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
+        guard probe.port10Session?.active != true, !probe.controlTransactionBusy else { return }
+        port10AuthCheckedThisConnection = true
+        wireBackendCallbacks()
+        probe.port10Session?.startAuthorize(id: nil, timeout: 120, passiveWatch: true)
+    }
+
+    /// Re-arms passive hardware button listening (0x100E) when opening Settings/Overview/MenuBar while still locked.
+    func ensurePassiveUnlockWatchIfNeeded() {
+        guard bluetoothConnected,
+              primaryControlAvailable,
+              !port10Authorized,
+              !handoffSuppressed,
+              !waitingForPowerButton,
+              !userDismissedUnlockWatch,
+              !isMicActiveInOtherApp,
+              !busy,
+              !recordingTransferActive,
+              let probe = probe else { return }
+        if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
+        guard probe.port10Session?.active != true, !probe.controlTransactionBusy else { return }
+        port10AuthCheckedThisConnection = true
+        wireBackendCallbacks()
+        probe.port10Session?.startAuthorize(id: nil, timeout: 120, passiveWatch: true)
+    }
+
     func startPort10Authorize() {
         guard let probe = probe else { return }
         clearInlineCommandError()
+        userDismissedUnlockWatch = false
+        port10AuthCheckedThisConnection = true
         if probe.port10Session == nil { probe.port10Session = Port10DirectSession(probe: probe) }
         wireBackendCallbacks()
-        probe.port10Session?.startAuthorize(id: nil, timeout: 90)
+        probe.port10Session?.startAuthorize(id: nil, timeout: 120, passiveWatch: false)
     }
 
     func cancelPort10() {
+        userDismissedUnlockWatch = true
         pendingFields.removeAll()
         pendingProfileID = nil
         unlockStartedAt = nil

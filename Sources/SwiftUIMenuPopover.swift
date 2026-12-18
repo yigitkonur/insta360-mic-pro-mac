@@ -501,18 +501,8 @@ struct MicProMenuBarView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text("48 kHz Hi-Fi Mic")
-                            .font(.caption.weight(.semibold))
-                        if store.virtualMicPowerMode == .fastTalkInstant && store.driverState.isUsable {
-                            Text("INSTANT")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(Color.accentColor.opacity(0.14), in: Capsule())
-                        }
-                    }
+                    Text("48 kHz Hi-Fi Mic")
+                        .font(.caption.weight(.semibold))
                     PopoverHiFiSubtitleView(
                         store: store,
                         liveMeter: store.liveMeter
@@ -906,9 +896,10 @@ private struct PopoverHiFiSubtitleView: View {
                 ? String(format: "Live Monitor · %.0f dB", liveMeter.rmsDB)
                 : "Connecting…"
         }
+        let modeWord = store.virtualMicPowerMode == .fastTalkInstant ? "Instant" : "Smart Ready"
         return store.selectedInputUID == CoreAudioVirtualMic.deviceUID
-            ? "Mac Default Input · Smart Ready"
-            : "Ready on demand"
+            ? "Mac Default · \(modeWord)"
+            : modeWord
     }
 
     var body: some View {
@@ -928,104 +919,124 @@ struct UnlockHardwareCoachView: View {
     @State private var pulseRing = false
 
     var body: some View {
-        if store.justUnlockedCelebration {
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Controls Unlocked")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Mute, Gain, and Noise Canceling are ready.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        Group {
+            if store.justUnlockedCelebration {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Controls Unlocked")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Mute, Gain, and Noise Canceling are ready.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
-                Spacer()
-            }
-            .padding(compact ? 10 : 14)
-            .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-        } else if store.waitingForPowerButton {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    physicalMicButtonIllustration
+                .padding(compact ? 10 : 14)
+                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            } else if store.waitingForPowerButton {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        physicalMicButtonIllustration
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text("Press ⏻ Once on Mic")
-                                .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                            Spacer()
-                            Text("\(store.unlockSecondsRemaining)s")
-                                .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(.blue)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.blue.opacity(0.12), in: Capsule())
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text("Tap ⏻ Once on Mic")
+                                    .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                                Spacer()
+                                Text("Listening · \(store.unlockSecondsRemaining)s")
+                                    .font(.caption2.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(.blue)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.blue.opacity(0.12), in: Capsule())
+                            }
+                            Text("Single quick tap on the Power button unlocks all controls automatically.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text("Quick single tap on the power button — don't hold it down.")
+                    }
+
+                    HStack(spacing: 10) {
+                        ProgressView(
+                            value: Double(store.unlockSecondsRemaining),
+                            total: Double(max(1, store.unlockTotalSeconds))
+                        )
+                        .progressViewStyle(.linear)
+
+                        Button("Dismiss") {
+                            store.cancelPort10()
+                        }
+                        .controlSize(.mini)
+                    }
+                }
+                .padding(compact ? 10 : 14)
+                .background(Color.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.blue.opacity(0.28), lineWidth: 1)
+                )
+                .onAppear {
+                    guard !reduceMotion else { return }
+                    withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+                        pulseRing = true
+                    }
+                }
+                .onDisappear {
+                    pulseRing = false
+                }
+            } else if store.checkingPort10Auth {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(compact ? .mini : .small)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Syncing Microphone Controls…")
+                            .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                        Text("Checking if your Mic Pro is already authorized.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(compact ? 9 : 13)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.open.rotation")
+                        .font(compact ? .subheadline : .title3)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: compact ? 22 : 28)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(compact ? "Confirm Once on Mic" : "Confirm Physical Mic Access")
+                            .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                        Text(compact ? "Tap Listen, then tap ⏻ once on your mic." : "Tap Listen, then single-press the Power button (⏻) on your Mic Pro once.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                }
 
-                HStack(spacing: 10) {
-                    ProgressView(
-                        value: Double(store.unlockSecondsRemaining),
-                        total: Double(max(1, store.unlockTotalSeconds))
-                    )
-                    .progressViewStyle(.linear)
+                    Spacer(minLength: 6)
 
-                    Button("Cancel") {
-                        store.cancelPort10()
+                    Button("Listen") {
+                        store.startPort10Authorize()
                     }
-                    .controlSize(.mini)
+                    .controlSize(.small)
+                    .prominentWhenEnabled(!store.busy && store.primaryControlAvailable)
                 }
+                .padding(compact ? 9 : 13)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
+                )
             }
-            .padding(compact ? 10 : 14)
-            .background(Color.blue.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.blue.opacity(0.28), lineWidth: 1)
-            )
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
-                    pulseRing = true
-                }
-            }
-            .onDisappear {
-                pulseRing = false
-            }
-        } else {
-            HStack(spacing: 10) {
-                Image(systemName: "lock.open.rotation")
-                    .font(compact ? .subheadline : .title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: compact ? 22 : 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(compact ? "Live Controls Locked" : "Enable Live Microphone Controls")
-                        .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                    Text(compact ? "Click Unlock, then tap ⏻ once on your mic." : "Click Unlock, then single-press the Power button (⏻) on your Mic Pro once.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 6)
-
-                Button("Unlock") {
-                    store.startPort10Authorize()
-                }
-                .controlSize(.small)
-                .prominentWhenEnabled(!store.busy && store.primaryControlAvailable)
-            }
-            .padding(compact ? 9 : 13)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1)
-            )
+        }
+        .onAppear {
+            store.ensurePassiveUnlockWatchIfNeeded()
         }
     }
 

@@ -102,6 +102,32 @@ struct SwiftUIRecordingsView: View {
                         }
                         .prominentWhenEnabled(!store.busy)
                     }
+                } else if let pausedReason = store.recordingsPausedReason {
+                    ContentUnavailableView {
+                        Label(
+                            store.internalRecording
+                                ? "On-Device Recording Active"
+                                : (store.audioActivityState.isExternalCaptureActive
+                                    ? "Microphone Live in \(store.audioActivityState.activeClientsSummary)"
+                                    : "48 kHz Audition Active"),
+                            systemImage: store.internalRecording
+                                ? "record.circle"
+                                : (store.audioActivityState.isExternalCaptureActive ? "mic.fill" : "headphones")
+                        )
+                    } description: {
+                        Text(pausedReason)
+                    } actions: {
+                        if !store.internalRecording && !store.audioActivityState.isExternalCaptureActive && (store.lc3MonitorEnabled || store.isRecording48kClip) {
+                            Button("Stop Audition") {
+                                if store.isRecording48kClip {
+                                    store.toggleQuick48kRecord(from: .studio)
+                                } else {
+                                    store.toggleHearMyself(from: .studio)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
                 } else if let err = store.recordingScanError {
                     ContentUnavailableView {
                         Label("Couldn't Load Recordings", systemImage: "exclamationmark.triangle")
@@ -187,7 +213,7 @@ struct SwiftUIRecordingsView: View {
                                 } label: {
                                     Label("Export via Bluetooth…", systemImage: "square.and.arrow.down")
                                 }
-                                .disabled(store.recordingTransferActive)
+                                .disabled(store.recordingTransferActive || store.isRecordingsAccessPaused)
 
                                 Divider()
 
@@ -204,12 +230,12 @@ struct SwiftUIRecordingsView: View {
                                 } label: {
                                     Label("Refresh Recordings", systemImage: "arrow.clockwise")
                                 }
-                                .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
+                                .disabled(store.recordingTransferActive || !store.primaryControlAvailable || store.isRecordingsAccessPaused)
                             }
                     }
                 }
                 .onKeyPress(.return) {
-                    if let row = selectedRow, !store.recordingTransferActive {
+                    if let row = selectedRow, !store.recordingTransferActive, !store.isRecordingsAccessPaused {
                         store.downloadRecording(row)
                         return .handled
                     }
@@ -217,7 +243,7 @@ struct SwiftUIRecordingsView: View {
                 }
             }
 
-            if store.recordingTransferActive || !store.recordings.isEmpty || store.lastExportedRecordingPath != nil || store.recordingScanError != nil {
+            if store.recordingTransferActive || !store.recordings.isEmpty || store.lastExportedRecordingPath != nil || (store.recordingScanError != nil && !store.isRecordingsAccessPaused) {
                 Divider()
                 transferFooter
             }
@@ -232,8 +258,8 @@ struct SwiftUIRecordingsView: View {
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .help("Scan Mic Pro recordings over Bluetooth")
-                .disabled(store.recordingTransferActive || !store.primaryControlAvailable)
+                .help(store.recordingsPausedReason ?? "Scan Mic Pro recordings over Bluetooth")
+                .disabled(store.recordingTransferActive || !store.primaryControlAvailable || store.isRecordingsAccessPaused)
 
                 Button {
                     if let row = selectedRow {
@@ -243,17 +269,29 @@ struct SwiftUIRecordingsView: View {
                     Label("Export", systemImage: "square.and.arrow.down")
                         .labelStyle(.titleAndIcon)
                 }
-                .prominentWhenEnabled(selectedRow != nil && !store.recordingTransferActive)
-                .help(selectedRow == nil ? "Select a recording first to export over Bluetooth" : "Wirelessly export selected recording over Bluetooth (original stays on Mic Pro)")
+                .prominentWhenEnabled(selectedRow != nil && !store.recordingTransferActive && !store.isRecordingsAccessPaused)
+                .help(
+                    store.recordingsPausedReason
+                        ?? (selectedRow == nil ? "Select a recording first to export over Bluetooth" : "Wirelessly export selected recording over Bluetooth (original stays on Mic Pro)")
+                )
             }
         }
         .onAppear {
-            if store.bluetoothConnected && store.primaryControlAvailable && !store.hasScannedRecordings && !store.recordingTransferActive {
+            if store.isRecordingsAccessPaused {
+                store.recordingScanError = nil
+            } else if store.bluetoothConnected && store.primaryControlAvailable && !store.hasScannedRecordings && !store.recordingTransferActive {
                 store.refreshRecordings()
             }
         }
         .onChange(of: store.primaryControlAvailable) { _, available in
-            if available && !store.hasScannedRecordings && !store.recordingTransferActive {
+            if available && !store.hasScannedRecordings && !store.recordingTransferActive && !store.isRecordingsAccessPaused {
+                store.refreshRecordings()
+            }
+        }
+        .onChange(of: store.isRecordingsAccessPaused) { _, paused in
+            if paused {
+                store.recordingScanError = nil
+            } else if store.bluetoothConnected && store.primaryControlAvailable && !store.hasScannedRecordings && !store.recordingTransferActive {
                 store.refreshRecordings()
             }
         }
@@ -267,7 +305,12 @@ struct SwiftUIRecordingsView: View {
                          ? "\(store.recordings.count) recordings · Select any row and press Return or Export"
                          : store.recordingsSummary)
                         .font(.caption.weight(.semibold))
-                    if !store.recordingsStatus.isEmpty {
+                    if let pausedReason = store.recordingsPausedReason, !store.recordingTransferActive {
+                        Text(pausedReason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if !store.recordingsStatus.isEmpty {
                         Text(store.recordingsStatus)
                             .font(.caption)
                             .foregroundStyle(store.recordingScanError != nil ? Color.orange : Color.secondary)

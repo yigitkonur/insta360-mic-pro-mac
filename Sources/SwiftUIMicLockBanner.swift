@@ -20,20 +20,15 @@ struct SwiftUIMicLockBanner: View {
                     .font(compact ? .caption : .title3)
                     .foregroundStyle(.green)
             } title: {
-                Text("Streaming 48 kHz Hi-Fi to \(who)")
+                Text("Live in \(who)")
             } subtitle: {
                 Text(
                     store.isUsingBluetoothHeadphones
-                        ? "Microphone settings apply live — AirPods & Bluetooth headphones stay distortion-free."
-                        : "Microphone settings apply live while “\(CoreAudioVirtualMic.deviceName)” is active."
+                        ? "Changes apply live without interrupting audio or AirPods playback."
+                        : "Changes apply live without interrupting your active stream."
                 )
             } action: {
-                if !compact && store.selectedSection != .audio48k {
-                    Button("HD Audio") {
-                        store.selectedSection = .audio48k
-                    }
-                    .controlSize(.small)
-                }
+                EmptyView()
             }
 
         case .liveEditableAudition(let monitoring, let recordingClip):

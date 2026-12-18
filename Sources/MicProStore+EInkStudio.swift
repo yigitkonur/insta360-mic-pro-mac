@@ -265,12 +265,23 @@ extension MicProStore {
 
     func backupCurrentWallpaper() {
         guard let probe = probe else { return }
+        var needsDelay = false
         if controlPolicy.heavyTransferShouldYieldWarmStream {
             yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 20.0)
+            needsDelay = true
+        }
+        if probe.port10Session?.cancelPassiveWatch() == true {
+            needsDelay = true
         }
         einkStatusMessage = "Reading current display from Mic Pro…"
         setToolbarStatus("Syncing E-Ink display…", autoDismissSeconds: 8)
-        probe.backupWallpaper()
+        if needsDelay {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak probe] in
+                probe?.backupWallpaper()
+            }
+        } else {
+            probe.backupWallpaper()
+        }
     }
 
     func uploadRenderedWallpaper() {
@@ -282,8 +293,13 @@ extension MicProStore {
             einkStatusMessage = "Finish recording in \(audioActivityState.activeClientsSummary) before uploading artwork."
             return
         }
+        var needsDelay = false
         if controlPolicy.heavyTransferShouldYieldWarmStream {
             yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 25.0)
+            needsDelay = true
+        }
+        if probe.port10Session?.cancelPassiveWatch() == true {
+            needsDelay = true
         }
         guard !probe.controlTransactionBusy, !probe.handoffSuppressed, probe.primaryControlAvailable else {
             einkStatusMessage = "Connect Mic Pro over Bluetooth before uploading."
@@ -298,7 +314,13 @@ extension MicProStore {
             probe.screenUI = ScreenUIWorkflow(id: id, image: target.path)
             einkStatusMessage = "Backing up current display before uploading…"
             setToolbarStatus("Backing up current E-Ink…", autoDismissSeconds: 12)
-            probe.startWallpaperBackup(id: id)
+            if needsDelay {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak probe] in
+                    probe?.startWallpaperBackup(id: id)
+                }
+            } else {
+                probe.startWallpaperBackup(id: id)
+            }
         } catch {
             einkRenderError = "Failed to stage image: \(error.localizedDescription)"
         }
@@ -306,12 +328,24 @@ extension MicProStore {
 
     func restoreBackup(_ entry: BackupEntry) {
         guard let probe = probe else { return }
+        var needsDelay = false
         if controlPolicy.heavyTransferShouldYieldWarmStream {
             yieldIdleWarmStreamForBluetoothControl(leaseSeconds: 25.0)
+            needsDelay = true
+        }
+        if probe.port10Session?.cancelPassiveWatch() == true {
+            needsDelay = true
         }
         einkStatusMessage = "Restoring backup \(entry.id.prefix(8))…"
         setToolbarStatus("Restoring E-Ink backup…", autoDismissSeconds: 15)
-        probe.startWallpaperUpload(id: UUID().uuidString, action: "wallpaper-restore", image: nil, backup: entry.path)
+        let path = entry.path
+        if needsDelay {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak probe] in
+                probe?.startWallpaperUpload(id: UUID().uuidString, action: "wallpaper-restore", image: nil, backup: path)
+            }
+        } else {
+            probe.startWallpaperUpload(id: UUID().uuidString, action: "wallpaper-restore", image: nil, backup: path)
+        }
     }
 
     func exportRenderedPNG() {

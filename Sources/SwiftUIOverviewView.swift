@@ -376,14 +376,6 @@ struct SwiftUIOverviewView: View {
                             .padding(.vertical, 2)
                             .background(.quaternary, in: Capsule())
                     }
-                    if store.bluetoothConnected {
-                        Text(store.audioPathBadgeText)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(audioPathBadgeColor)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(audioPathBadgeColor.opacity(0.14), in: Capsule())
-                    }
                 }
 
                 HStack(spacing: 8) {
@@ -444,36 +436,33 @@ struct SwiftUIOverviewView: View {
                         .disabled(!canInteractTX || recPending)
                         .help("Start or stop onboard internal backup recording (⇧⌘R)")
 
-                        Button {
-                            store.selectedSection = .audio48k
-                        } label: {
-                            Label("48 kHz Audio", systemImage: "waveform.badge.mic")
+                        if !store.driverState.isUsable {
+                            Button {
+                                store.installVirtualMicDriver()
+                            } label: {
+                                Label("Enable 48 kHz Mic", systemImage: "arrow.down.circle.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        } else if store.virtualMicPowerMode == .fastTalkInstant && store.virtualMicManuallyPaused && !store.lc3Active {
+                            Button {
+                                store.resumeVirtualMicAfterPause()
+                            } label: {
+                                Label("Resume 48 kHz", systemImage: "play.circle.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
-                        .help("Open 48 kHz Virtual Microphone & Quality Comparison")
-
-                        Button {
-                            store.selectedSection = .eink
-                        } label: {
-                            Label("Customize E-Ink", systemImage: "photo.artframe")
-                        }
-                        .controlSize(.small)
-                        .help("Design and upload 6-color E-Ink screen artwork")
                     } else if store.bluetoothConnected {
-                        Button {
-                            store.startPort10Authorize()
-                        } label: {
-                            Label("Unlock Controls", systemImage: "lock.open.fill")
+                        if !store.driverState.isUsable {
+                            Button {
+                                store.installVirtualMicDriver()
+                            } label: {
+                                Label("Enable 48 kHz Mic", systemImage: "arrow.down.circle.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
-                        .prominentWhenEnabled(!store.port10Active && !store.waitingForPowerButton)
-
-                        Button {
-                            store.selectedSection = .audio48k
-                        } label: {
-                            Label("48 kHz Audio", systemImage: "waveform.badge.mic")
-                        }
-                        .controlSize(.small)
                     } else if store.usbVolumeName != nil {
                         Button {
                             store.recordingTransport = "usb"
@@ -521,15 +510,6 @@ struct SwiftUIOverviewView: View {
         .padding(.vertical, 6)
     }
 
-    private var audioPathBadgeColor: Color {
-        if store.lc3Active && store.virtualMicActive {
-            return store.virtualMicClientRunning ? .green : .accentColor
-        }
-        if store.lc3Active { return .accentColor }
-        if store.isMicActiveInOtherApp { return .orange }
-        return store.driverState.isUsable ? .green : .secondary
-    }
-
     private var heroStatusColor: Color {
         if store.bluetoothConnected {
             if store.txCommon?.mute == true || store.internalRecording { return .red }
@@ -565,7 +545,7 @@ struct SwiftUIOverviewView: View {
             } else if store.virtualMicWarmSecondsRemaining > 0 {
                 parts.append("48 kHz Warm (\(store.virtualMicWarmSecondsRemaining)s)")
             } else {
-                parts.append("48 kHz Instant Warm")
+                parts.append("48 kHz Ready")
             }
         } else if store.lc3Active {
             parts.append("48 kHz Live Monitor Active")

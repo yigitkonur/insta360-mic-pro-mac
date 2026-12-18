@@ -9,7 +9,7 @@ extension Probe {
     var controlTransactionBusy: Bool {
         meetingModeSession != nil || bluetoothOperation || pulseWorkflow != nil || serialPulse != nil || !pending.isEmpty || settingsPhase != nil ||
         interactiveTest?.busy == true || bleTransferSession?.active == true || recordingReader?.busy == true || usbRecordingTransfer != nil ||
-        port10Session?.active == true ||
+        (port10Session?.active == true && port10Session?.isPassiveUnlockWatch != true && port10Session?.isCheckingInitialAuth != true) ||
         usbInventoryBusy || screenUI != nil || parallelTimer != nil || serialReadProbe
     }
     /// Human-readable label for the active exclusive control operation (shown in UI banners instead of silent grey-outs).
@@ -30,7 +30,7 @@ extension Probe {
     var exclusiveControlBusy: Bool {
         meetingModeSession != nil || bluetoothOperation || pulseWorkflow != nil || serialPulse != nil || !pending.isEmpty || settingsPhase != nil ||
         interactiveTest?.busy == true || bleTransferSession?.active == true || recordingReader?.busy == true || usbRecordingTransfer != nil ||
-        (port10Session?.active == true && port10Session?.mode != .settingsSet) ||
+        (port10Session?.active == true && port10Session?.mode != .settingsSet && port10Session?.isPassiveUnlockWatch != true && port10Session?.isCheckingInitialAuth != true) ||
         usbInventoryBusy || screenUI != nil || parallelTimer != nil || serialReadProbe
     }
     var deviceTransactionBusy: Bool {

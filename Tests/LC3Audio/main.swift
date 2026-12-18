@@ -453,6 +453,20 @@ do {
     let einkBusy = eval(ctrlBusy: true, ctrlLabel: "Updating E-Ink Display")
     expect(!einkBusy.canEditTXSettings, "Exclusive E-Ink upload temporarily disables TX writes")
     expect(einkBusy.bannerState == .busyControlOperation(label: "Updating E-Ink Display"), "Busy banner explains exact running operation")
+
+    // Recordings access policy: expected recording/streaming states produce calm pause reasons (nil in warm standby)
+    expect(
+        MicControlPolicy.recordingsPausedReason(bluetoothConnected: true, internalRecording: false, activityState: warmSmart.activityState) == nil,
+        "Idle warm standby must allow Recordings browsing cleanly"
+    )
+    expect(
+        MicControlPolicy.recordingsPausedReason(bluetoothConnected: true, internalRecording: true, activityState: .idle)?.contains("On-device recording") == true,
+        "On-device recording pauses Recordings cleanly"
+    )
+    expect(
+        MicControlPolicy.recordingsPausedReason(bluetoothConnected: true, internalRecording: false, activityState: liveFastTalk.activityState)?.contains("Fast Talk") == true,
+        "External capture names active client without error banner"
+    )
 }
 
 print("PASS: LC3 48kHz packet CRC/resync, WAVWriter, liblc3 decode + PLC, TXSettingsCodec batching, CoreAudio HAL privacy filter, LockFreeAudioRing ASRC (+/-80 ppm drift, 0 underruns), and MicControlPolicy state matrix")

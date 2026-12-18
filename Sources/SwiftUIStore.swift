@@ -235,11 +235,18 @@ final class MicProStore {
     var port10Active = false
     var port10Stage = "idle"
     var port10StatusMessage = ""
+    var port10AuthCheckedThisConnection = false
+    var needsPhysicalUnlockConfirm = false
+    var userDismissedUnlockWatch = false
     var waitingForPowerButton = false
     var unlockStartedAt: Date?
-    var unlockTotalSeconds: Int = 90
-    var unlockSecondsRemaining: Int = 90
+    var unlockTotalSeconds: Int = 120
+    var unlockSecondsRemaining: Int = 120
     var justUnlockedCelebration = false
+    var checkingPort10Auth: Bool {
+        bluetoothConnected && primaryControlAvailable && !port10Authorized && !handoffSuppressed
+            && (probe?.port10Session?.isCheckingInitialAuth == true || !port10AuthCheckedThisConnection)
+    }
     var pendingFields: Set<String> = []
     var pendingProfileID: String?
     var inlineCommandError: String?
@@ -446,6 +453,7 @@ final class MicProStore {
         audioObserver = AudioRoutingObserver { [weak self] in
             Task { @MainActor in
                 self?.refreshAudioDevices()
+                self?.syncFromProbe()
             }
         }
         installVolumeObservers()
@@ -626,7 +634,12 @@ final class MicProStore {
                     let nowWaiting = stage == "waiting_button"
                     self.setIfChanged(\.waitingForPowerButton, nowWaiting)
                     self.setIfChanged(\.port10Active, stage != "idle")
+                    if nowWaiting {
+                        self.setIfChanged(\.port10AuthCheckedThisConnection, true)
+                        self.setIfChanged(\.needsPhysicalUnlockConfirm, true)
+                    }
                     if nowWaiting && !wasWaiting {
+                        self.unlockTotalSeconds = p10.isPassiveUnlockWatch ? 120 : 90
                         self.unlockStartedAt = Date()
                         self.unlockSecondsRemaining = self.unlockTotalSeconds
                     } else if !nowWaiting {
@@ -638,30 +651,48 @@ final class MicProStore {
                 Task { @MainActor in
                     guard let self else { return }
                     let ok = (reply["ok"] as? Bool) == true
+                    let wasPassive = (reply["passive_watch"] as? Bool) == true
+                    let wasPhysicalPress = (reply["physical_press"] as? Bool) == true
+                    let errCode = reply["error"] as? String
                     if mode == .authorize {
+                        self.port10AuthCheckedThisConnection = true
                         if ok {
-                            NSSound(named: "Glass")?.play()
-                            self.animateIfAllowed(.spring(duration: 0.35)) {
-                                self.justUnlockedCelebration = true
-                            }
-                            Task { @MainActor [weak self] in
-                                try? await Task.sleep(for: .milliseconds(2200))
-                                guard let self else { return }
-                                self.animateIfAllowed(.easeOut(duration: 0.25)) {
-                                    self.justUnlockedCelebration = false
-                                }
-                            }
+                            self.needsPhysicalUnlockConfirm = false
+                            self.userDismissedUnlockWatch = false
                             self.clearInlineCommandError()
-                            self.setToolbarStatus("Controls unlocked")
-                        } else if (reply["error"] as? String) != "cancelled_by_user" {
+                            if wasPhysicalPress || !wasPassive {
+                                NSSound(named: "Glass")?.play()
+                                self.animateIfAllowed(.spring(duration: 0.35)) {
+                                    self.justUnlockedCelebration = true
+                                }
+                                Task { @MainActor [weak self] in
+                                    try? await Task.sleep(for: .milliseconds(2200))
+                                    guard let self else { return }
+                                    self.animateIfAllowed(.easeOut(duration: 0.25)) {
+                                        self.justUnlockedCelebration = false
+                                    }
+                                }
+                                self.setToolbarStatus("Controls unlocked")
+                            }
+                        } else if errCode == "cancelled_silently" || errCode == "cancelled_by_user" {
+                            // Quietly aborted / preempted — never flash an error banner.
+                        } else if wasPassive {
+                            if errCode == "authorization_timeout_waiting_for_power_button" || errCode == "port10_closed_before_completion" {
+                                self.needsPhysicalUnlockConfirm = true
+                            }
+                        } else {
                             self.inlineCommandError = "Unlock timed out — click Unlock and press the side Power button once."
                         }
                     } else if mode == .settingsGet {
+                        self.port10AuthCheckedThisConnection = true
                         if ok {
+                            self.needsPhysicalUnlockConfirm = false
+                            self.userDismissedUnlockWatch = false
                             self.lastSettingFeedback = "Synced"
                             self.setToolbarStatus("Synced with Mic Pro")
-                        } else if (reply["error"] as? String) == "needs_physical_authorization" {
-                            self.lastSettingFeedback = "Unlock with a single Power button press"
+                        } else if errCode == "needs_physical_authorization" {
+                            self.needsPhysicalUnlockConfirm = true
+                            self.lastSettingFeedback = "Tap Power button once on mic"
                         } else {
                             self.lastSettingFeedback = "Could not read settings"
                         }
@@ -707,6 +738,11 @@ final class MicProStore {
             handleBluetoothBecameDisconnected()
         }
         setIfChanged(\.port10Authorized, probe.authorized)
+        if probe.authorized {
+            setIfChanged(\.port10AuthCheckedThisConnection, true)
+            setIfChanged(\.needsPhysicalUnlockConfirm, false)
+        }
+        triggerAutoPort10UnlockCheckIfNeeded()
         setIfChanged(\.usbVolumeName, probe.connectedUSBVolumes().first?.root.lastPathComponent)
         setIfChanged(\.handoffSuppressed, probe.handoffSuppressed)
         setIfChanged(\.handoffDescription, probe.handoffDescription)

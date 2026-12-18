@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SwiftUISettingsView: View {
     @Bindable var store: MicProStore
+    @State private var showAdvancedSettings = false
     @State private var showTechnicalDetails = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -195,7 +196,7 @@ struct SwiftUISettingsView: View {
             }
 
             if store.txMore != nil {
-                Section("Pickup & On-Device Recording") {
+                Section("Hardware & Recording") {
                     if store.txCommon != nil {
                         fieldToggleRow("Record Backup on Transmitter", field: "recording", isOn: commonBoolBinding(\.recording, field: "recording"))
                     }
@@ -219,80 +220,94 @@ struct SwiftUISettingsView: View {
                         Text("Pickup Pattern")
                     }
 
-                    LabeledContent {
-                        HStack(spacing: 8) {
-                            if store.isFieldPending("auto_gain") {
-                                ProgressView().controlSize(.mini)
-                            }
-                            Picker("Automatic Leveling (Auto Gain)", selection: moreStringBinding(\.autoGain, field: "auto_gain")) {
-                                Text("Off").tag("off")
-                                Text("Standard").tag("auto")
-                                Text("Dynamic").tag("dynamic")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 210)
-                            .disabled(!canWrite || store.isFieldPending("auto_gain"))
-                        }
-                    } label: {
-                        Text("Automatic Leveling")
-                    }
-
-                    fieldToggleRow("Low-Cut Wind Filter", field: "low_cut", isOn: moreBoolBinding(\.lowCut, field: "low_cut"))
-                        .help("Reduces low-frequency wind rumble and desk vibrations")
-                    fieldToggleRow("32-Bit Float Backup (USB-C)", field: "bit_32_float", isOn: moreBoolBinding(\.bit32Float, field: "bit_32_float"))
-                        .help("Records unclippable 32-bit float audio to onboard storage (transfer over USB-C)")
-                    fieldToggleRow("Stereo Backup Recording", field: "internal_record_stereo", isOn: moreBoolBinding(\.internalRecordStereo, field: "internal_record_stereo"))
-                        .help("Captures dual-channel stereo backup tracks on the transmitter")
-                    fieldToggleRow("Loop Recording", field: "loop_recording", isOn: moreBoolBinding(\.loopRecording, field: "loop_recording"))
-                        .help("Automatically overwrites oldest backup files when onboard storage fills")
-
-                    LabeledContent {
-                        HStack(spacing: 8) {
-                            if store.isFieldPending("record_file_type") {
-                                ProgressView().controlSize(.mini)
-                            }
-                            Picker("Saved Tracks", selection: moreStringBinding(\.recordFileType, field: "record_file_type")) {
-                                Text("Original Track Only").tag("original")
-                                Text("Original + Processed Track").tag("original_and_processed")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .disabled(!canWrite || store.isFieldPending("record_file_type"))
-                        }
-                    } label: {
-                        Text("Saved Tracks")
-                    }
-                }
-
-                Section("Buttons, Lights & Haptics") {
                     fieldToggleRow("Status Lights", field: "led", isOn: moreBoolBinding(\.led, field: "led"))
                         .help("Show or hide the transmitter LED status indicator")
                     fieldToggleRow("Vibration Feedback", field: "vibration", isOn: moreBoolBinding(\.vibration, field: "vibration"))
                         .help("Vibrate on button presses and hardware setting changes")
-                    fieldToggleRow("Lock Physical Buttons", field: "disable_buttons", isOn: moreBoolBinding(\.disableButtons, field: "disable_buttons"))
-                        .help("Prevent accidental button presses while clipped to clothing")
-                    fieldToggleRow("Auto Power Off When Idle", field: "auto_power_off", isOn: moreBoolBinding(\.autoPowerOff, field: "auto_power_off"))
-                        .help("Automatically power down the transmitter after extended inactivity")
-
-                    LabeledContent {
-                        HStack(spacing: 8) {
-                            if store.isFieldPending("power_button") {
-                                ProgressView().controlSize(.mini)
-                            }
-                            Picker("Side Button Shortcut", selection: moreStringBinding(\.powerButton, field: "power_button")) {
-                                Text("Record, then Noise Canceling").tag("record_then_noise_reduction")
-                                Text("Noise Canceling, then Record").tag("noise_reduction_then_record")
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .disabled(!canWrite || store.isFieldPending("power_button"))
-                        }
-                    } label: {
-                        Text("Side Button Shortcut")
-                    }
                 }
-            } else if store.bluetoothConnected {
+
+                Section {
+                    DisclosureGroup("Advanced Settings", isExpanded: $showAdvancedSettings) {
+                        LabeledContent {
+                            HStack(spacing: 8) {
+                                if store.isFieldPending("auto_gain") {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Picker("Automatic Leveling (Auto Gain)", selection: moreStringBinding(\.autoGain, field: "auto_gain")) {
+                                    Text("Off").tag("off")
+                                    Text("Standard").tag("auto")
+                                    Text("Dynamic").tag("dynamic")
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(width: 210)
+                                .disabled(!canWrite || store.isFieldPending("auto_gain"))
+                            }
+                        } label: {
+                            Text("Automatic Leveling")
+                        }
+
+                        fieldToggleRow("Low-Cut Wind Filter", field: "low_cut", isOn: moreBoolBinding(\.lowCut, field: "low_cut"))
+                            .help("Reduces low-frequency wind rumble and desk vibrations")
+                        fieldToggleRow("32-Bit Float Backup (USB-C)", field: "bit_32_float", isOn: moreBoolBinding(\.bit32Float, field: "bit_32_float"))
+                            .help("Records unclippable 32-bit float audio to onboard storage (transfer over USB-C)")
+                        fieldToggleRow("Stereo Backup Recording", field: "internal_record_stereo", isOn: moreBoolBinding(\.internalRecordStereo, field: "internal_record_stereo"))
+                            .help("Captures dual-channel stereo backup tracks on the transmitter")
+                        fieldToggleRow("Loop Recording", field: "loop_recording", isOn: moreBoolBinding(\.loopRecording, field: "loop_recording"))
+                            .help("Automatically overwrites oldest backup files when onboard storage fills")
+
+                        LabeledContent {
+                            HStack(spacing: 8) {
+                                if store.isFieldPending("record_file_type") {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Picker("Saved Tracks", selection: moreStringBinding(\.recordFileType, field: "record_file_type")) {
+                                    Text("Original Track Only").tag("original")
+                                    Text("Original + Processed Track").tag("original_and_processed")
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                                .disabled(!canWrite || store.isFieldPending("record_file_type"))
+                            }
+                        } label: {
+                            Text("Saved Tracks")
+                        }
+
+                        Divider()
+
+                        fieldToggleRow("Lock Physical Buttons", field: "disable_buttons", isOn: moreBoolBinding(\.disableButtons, field: "disable_buttons"))
+                            .help("Prevent accidental button presses while clipped to clothing")
+                        fieldToggleRow("Auto Power Off When Idle", field: "auto_power_off", isOn: moreBoolBinding(\.autoPowerOff, field: "auto_power_off"))
+                            .help("Automatically power down the transmitter after extended inactivity")
+
+                        LabeledContent {
+                            HStack(spacing: 8) {
+                                if store.isFieldPending("power_button") {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Picker("Side Button Shortcut", selection: moreStringBinding(\.powerButton, field: "power_button")) {
+                                    Text("Record, then Noise Canceling").tag("record_then_noise_reduction")
+                                    Text("Noise Canceling, then Record").tag("noise_reduction_then_record")
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.menu)
+                                .disabled(!canWrite || store.isFieldPending("power_button"))
+                            }
+                        } label: {
+                            Text("Side Button Shortcut")
+                        }
+
+                        Divider()
+
+                        DisclosureGroup("Technical Registers", isExpanded: $showTechnicalDetails) {
+                            technicalDetailsContent
+                        }
+                        .disclosureGroupStyle(WholeRowDisclosureGroupStyle())
+                        .font(.caption)
+                    }
+                    .disclosureGroupStyle(WholeRowDisclosureGroupStyle())
+                }
+            } else if store.bluetoothConnected && !store.checkingPort10Auth && !store.waitingForPowerButton {
                 Section {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
@@ -311,81 +326,59 @@ struct SwiftUISettingsView: View {
                     .padding(.vertical, 4)
                 }
             }
-
-                Section("48 kHz Virtual Microphone") {
-                    Picker("Activation Mode", selection: Binding(
-                        get: { store.virtualMicPowerMode },
-                        set: { store.setVirtualMicPowerMode($0) }
-                    )) {
-                        ForEach(VirtualMicPowerMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .help(store.virtualMicPowerMode.shortSubtitle)
-
-                    Text(store.virtualMicPowerMode.shortSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Toggle("Auto-select “\(CoreAudioVirtualMic.deviceName)” on connect", isOn: $store.virtualMicAutoDefaultInput)
-                        .help("Prevents Mac apps from falling back to legacy 16 kHz Bluetooth and protects AirPods audio quality.")
-                }
-
-                Section {
-                    DisclosureGroup("Technical Details", isExpanded: $showTechnicalDetails) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        LabeledContent("Auto-Delete After Transfer") {
-                            if let autoDel = store.autoDeleteAfterTransfer {
-                                Text(autoDel ? "Enabled" : "Off (Keep Files)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(autoDel ? .orange : .green)
-                            } else {
-                                Text("—")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        LabeledContent("Common Register") {
-                            Text(store.txCommonHex.isEmpty ? "—" : store.txCommonHex)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .contextMenu {
-                                    if !store.txCommonHex.isEmpty {
-                                        Button("Copy Common Register Hex") {
-                                            NSPasteboard.general.clearContents()
-                                            NSPasteboard.general.setString(store.txCommonHex, forType: .string)
-                                            store.setToolbarStatus("Copied Common Register hex")
-                                        }
-                                    }
-                                }
-                        }
-                        LabeledContent("Extended Register") {
-                            Text(store.txMoreHex.isEmpty ? "—" : store.txMoreHex)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .contextMenu {
-                                    if !store.txMoreHex.isEmpty {
-                                        Button("Copy Extended Register Hex") {
-                                            NSPasteboard.general.clearContents()
-                                            NSPasteboard.general.setString(store.txMoreHex, forType: .string)
-                                            store.setToolbarStatus("Copied Extended Register hex")
-                                        }
-                                    }
-                                }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .disclosureGroupStyle(WholeRowDisclosureGroupStyle())
-            }
         }
         .formStyle(.grouped)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.inlineCommandError != nil)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: store.port10Authorized)
         .navigationTitle("Mic Settings")
+    }
+
+    @ViewBuilder
+    private var technicalDetailsContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("Auto-Delete After Transfer") {
+                if let autoDel = store.autoDeleteAfterTransfer {
+                    Text(autoDel ? "Enabled" : "Off (Keep Files)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(autoDel ? .orange : .green)
+                } else {
+                    Text("—")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent("Common Register") {
+                Text(store.txCommonHex.isEmpty ? "—" : store.txCommonHex)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .contextMenu {
+                        if !store.txCommonHex.isEmpty {
+                            Button("Copy Common Register Hex") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(store.txCommonHex, forType: .string)
+                                store.setToolbarStatus("Copied Common Register hex")
+                            }
+                        }
+                    }
+            }
+            LabeledContent("Extended Register") {
+                Text(store.txMoreHex.isEmpty ? "—" : store.txMoreHex)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .contextMenu {
+                        if !store.txMoreHex.isEmpty {
+                            Button("Copy Extended Register Hex") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(store.txMoreHex, forType: .string)
+                                store.setToolbarStatus("Copied Extended Register hex")
+                            }
+                        }
+                    }
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     private func profileCardLabel(preset: AudioProfilePreset, active: Bool, pending: Bool) -> some View {

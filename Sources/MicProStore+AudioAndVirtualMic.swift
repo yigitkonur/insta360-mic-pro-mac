@@ -376,17 +376,25 @@ extension MicProStore {
         virtualMicManuallyPaused = false
         settingsEditLeaseUntil = nil
         concurrentPort10Allowed = true
+        port10AuthCheckedThisConnection = false
+        needsPhysicalUnlockConfirm = false
+        userDismissedUnlockWatch = false
         probe?.virtualMic?.refreshDriverStatus()
         syncVirtualMicState()
         if virtualMicAutoDefaultInput && driverState.isUsable {
             promoteHiFiAsDefaultInput(scheduleReasserts: true)
         }
         maintainFastTalkInstantModeIfNeeded()
+        triggerAutoPort10UnlockCheckIfNeeded()
     }
 
     func handleBluetoothBecameDisconnected() {
         setAutoDefaultReassertTask(nil)
         stopWarmGraceTimer()
+        _ = probe?.port10Session?.cancelPassiveWatch()
+        port10AuthCheckedThisConnection = false
+        needsPhysicalUnlockConfirm = false
+        userDismissedUnlockWatch = false
         virtualMicPinnedManual = false
         virtualMicManuallyPaused = false
         settingsEditLeaseUntil = nil

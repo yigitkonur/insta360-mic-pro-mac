@@ -71,7 +71,7 @@ enum HDAudioSubTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .studio: return "48 kHz Mic"
-        case .compare: return "Compare Quality"
+        case .compare: return "Compare"
         }
     }
 }

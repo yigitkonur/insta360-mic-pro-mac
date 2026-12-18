@@ -87,12 +87,12 @@ struct SwiftUIAudioComparisonView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Hear & See the 48 kHz Difference")
+                    Text("Compare 16 kHz vs 48 kHz")
                         .font(.headline)
                     Text(
                         studio.mode == .micPro16kVs48k
-                            ? "Captures 2 quick takes on the same Mic Pro — first standard 16 kHz Bluetooth, then 48 kHz Hi-Fi — and plots the real frequency cutoff."
-                            : "Records Mic Pro 48 kHz Hi-Fi and another Mac microphone at the exact same instant so you can toggle A/B mid-sentence."
+                            ? "Records standard 16 kHz Bluetooth and 48 kHz Hi-Fi back to back."
+                            : "Records Mic Pro 48 kHz Hi-Fi alongside another Mac microphone."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -125,15 +125,10 @@ struct SwiftUIAudioComparisonView: View {
                     .frame(maxWidth: 240)
                     .disabled(studio.phase.isRunning || mics.isEmpty)
                 } else {
-                    HStack(spacing: 6) {
-                        Image(systemName: "quote.opening")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                        Text(AudioComparisonStudio.samplePromptSentence)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+                    Text("Two quick sequential takes with frequency plot")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 Spacer()
