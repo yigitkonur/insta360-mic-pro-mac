@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://insta360micpro.com/sitemap-index.xml

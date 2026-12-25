@@ -8,9 +8,11 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "verify:3d": "node scripts/verify-3d.mjs"
+    "verify:3d": "node scripts/verify-3d.mjs",
+    "frompt:publish": "node scripts/publish-frompt.mjs"
   },
   "dependencies": {
+    "@astrojs/sitemap": "^3.7.8",
     "astro": "^5.7.10",
     "three": "^0.180.0"
   },
