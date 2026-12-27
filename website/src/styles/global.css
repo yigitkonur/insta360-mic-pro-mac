@@ -3081,6 +3081,7 @@ body.has-hero-cta-visible .topbar-cta {
 
 .ask-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-row: span 5;
   grid-template-rows: subgrid;
   justify-items: start;
@@ -3104,6 +3105,8 @@ body.has-hero-cta-visible .topbar-cta {
 
 .ask-prompt {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   margin: 6px 0;
   padding: 14px 16px;
   border: 1px solid var(--border-subtle);
@@ -3112,7 +3115,10 @@ body.has-hero-cta-visible .topbar-cta {
   color: var(--ink-body);
   font: 400 13.5px / 1.6 var(--font-mono);
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .ask-go,
@@ -3167,9 +3173,14 @@ body.has-hero-cta-visible .topbar-cta {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   padding-bottom: 24px;
   color: var(--ink-secondary);
   line-height: 1.58;
+}
+
+.ask-pinned-body .ask-prompt {
+  white-space: pre;
 }
 
 /* ── ACT 10: Balanced 3D Closing Call & Browser Talk Architectural Footer ── */
@@ -3773,6 +3784,15 @@ body.has-hero-cta-visible .topbar-cta {
   .how-facts,
   .results-stats {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ask-card {
+    padding: 18px;
+  }
+
+  .ask-prompt {
+    padding: 12px 13px;
+    font-size: 12.25px;
   }
 
   .how-facts li,
