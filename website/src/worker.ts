@@ -6,6 +6,133 @@ const GITHUB_API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
 const RELEASES_LATEST_URL = `https://github.com/${REPO}/releases/latest`;
 const ALLOWED_DMG_PREFIX = `https://github.com/${REPO}/releases/download/`;
 
+const HOME_DISCOVERY_LINK =
+  '</index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"';
+const HOME_CANONICAL_LINK = `<${SITE_ORIGIN}/>; rel="canonical"`;
+
+type LlmMode = 'markdown' | 'plain' | null;
+
+const SEARCH_OR_SOCIAL_BOT_RE =
+  /\b(googlebot|google-inspectiontool|bingbot|applebot|yandexbot|baiduspider|duckduckbot|twitterbot|facebookexternalhit|linkedinbot|slackbot|discordbot|whatsapp|telegrambot|pinterestbot|embedly|vkshare|skypeuripreview)\b/i;
+
+const CLI_OR_AI_AGENT_RE =
+  /(^|\s)(curl\/|wget\/|httpie\/)|\b(chatgpt-user|claude-user|perplexity-user|oai-searchbot|claudebot|claude-searchbot|gptbot|perplexitybot|duckassistbot|mistralai-user)\b/i;
+
+function acceptWeights(accept: string): Map<string, number> {
+  const weights = new Map<string, number>();
+  for (const raw of accept.toLowerCase().split(',')) {
+    const parts = raw.trim().split(';').map((s) => s.trim()).filter(Boolean);
+    const range = parts[0];
+    if (!range) continue;
+    let q = 1;
+    for (const p of parts.slice(1)) {
+      if (p.startsWith('q=')) {
+        const parsed = Number(p.slice(2));
+        q = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0;
+        break;
+      }
+    }
+    const prev = weights.get(range);
+    if (prev === undefined || q > prev) weights.set(range, q);
+  }
+  return weights;
+}
+
+export function negotiateLlmMode(
+  acceptHeader: string | null | undefined,
+  userAgentHeader: string | null | undefined,
+): LlmMode {
+  const accept = (acceptHeader ?? '').trim();
+  const ua = (userAgentHeader ?? '').trim();
+  const weights = accept ? acceptWeights(accept) : new Map<string, number>();
+
+  // Priority 1: Explicit Accept: text/markdown or text/x-markdown (q > 0, q >= htmlWeight; tie -> markdown)
+  const mdWeight = Math.max(weights.get('text/markdown') ?? 0, weights.get('text/x-markdown') ?? 0);
+  const htmlWeight = weights.get('text/html') ?? weights.get('text/*') ?? weights.get('*/*') ?? 0;
+  if (mdWeight > 0 && mdWeight >= htmlWeight) {
+    return 'markdown';
+  }
+
+  // Priority 2: Explicit Accept: text/html (with q > 0) ALWAYS gets HTML, even for curl!
+  const explicitHtml = weights.get('text/html');
+  if (explicitHtml !== undefined && explicitHtml > 0) {
+    return null;
+  }
+
+  // Priority 3: Search engines & social preview crawlers ALWAYS get HTML (zero SEO cloaking / intact OG & JSON-LD)
+  if (SEARCH_OR_SOCIAL_BOT_RE.test(ua)) {
+    return null;
+  }
+
+  // Priority 4: Plain curl / Wget / HTTPie & interactive AI user-fetchers/bots get plain-text LLM version
+  if (CLI_OR_AI_AGENT_RE.test(ua)) {
+    return 'plain';
+  }
+
+  // Priority 5: Browsers, Node fetch, Playwright, unknown clients -> HTML
+  return null;
+}
+
+function applyBaselineSecurityHeaders(headers: Headers): void {
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('X-Frame-Options', 'DENY');
+}
+
+function appendVary(headers: Headers, tokens: string[]): void {
+  const existing = (headers.get('Vary') ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const lower = new Set(existing.map((v) => v.toLowerCase()));
+  for (const token of tokens) {
+    if (!lower.has(token.toLowerCase())) {
+      existing.push(token);
+      lower.add(token.toLowerCase());
+    }
+  }
+  headers.set('Vary', existing.join(', '));
+}
+
+async function handleHomepage(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
+  const mode = negotiateLlmMode(request.headers.get('Accept'), request.headers.get('User-Agent'));
+
+  if (mode === 'markdown' || mode === 'plain') {
+    const twinRes = await env.ASSETS.fetch(new Request(new URL('/index.md', url), { method: 'GET' }));
+    if (twinRes.ok) {
+      const headers = new Headers({
+        'Content-Type': mode === 'markdown' ? 'text/markdown; charset=utf-8' : 'text/plain; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+        Vary: 'Accept, User-Agent',
+        'X-Robots-Tag': 'noindex',
+        'Content-Location': '/index.md',
+        Link: HOME_CANONICAL_LINK,
+      });
+      applyBaselineSecurityHeaders(headers);
+      if (request.method === 'HEAD') {
+        await twinRes.body?.cancel();
+        return new Response(null, { status: 200, headers });
+      }
+      return new Response(twinRes.body, { status: 200, headers });
+    }
+    await twinRes.body?.cancel();
+  }
+
+  const assetRes = await env.ASSETS.fetch(request);
+  const headers = new Headers(assetRes.headers);
+  appendVary(headers, ['Accept', 'User-Agent']);
+  headers.set('Link', HOME_DISCOVERY_LINK);
+  if (!headers.has('Cache-Control')) {
+    headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
+  }
+  applyBaselineSecurityHeaders(headers);
+  return new Response(request.method === 'HEAD' ? null : assetRes.body, {
+    status: assetRes.status,
+    statusText: assetRes.statusText,
+    headers,
+  });
+}
+
 const FALLBACK_RELEASE: LatestReleaseMeta = {
   version: '1.3.2',
   tag: 'v1.3.2',
@@ -293,6 +420,10 @@ export default {
   async fetch(request: Request, env: WorkerEnv, ctx: WorkerCtx): Promise<Response> {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return handleHomepage(request, env, url);
+    }
 
     if (pathname === '/download') {
       const meta = await fetchLatestReleaseMeta(ctx);
