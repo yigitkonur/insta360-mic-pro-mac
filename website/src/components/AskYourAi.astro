@@ -1,0 +1,131 @@
+---
+import { POWERPACK } from '../data/powerpack';
+import { ASK_PROMPT, FROMPT_PATH, FROMPT_URL, GUIDE, TALK_PROMPT } from '../steering/guide';
+import { FROMPT_SHA256 } from '../steering/pinned';
+
+const cards = [
+  {
+    id: 'ask-prompt',
+    title: 'Ask a question',
+    body: 'Your assistant stays itself and answers from our\u00a0text.',
+    prompt: ASK_PROMPT,
+  },
+  {
+    id: 'talk-prompt',
+    title: `Talk to ${GUIDE.name}, the guide`,
+    body: `${GUIDE.name} is a character, not a person or a bot on our server. Your assistant plays it until you say\u00a0goodbye.`,
+    prompt: TALK_PROMPT,
+  },
+];
+
+const apps = [
+  { name: 'ChatGPT', prefix: 'https://chatgpt.com/?q=' },
+  { name: 'Claude', prefix: 'https://claude.ai/new?q=' },
+  { name: 'Perplexity', prefix: 'https://www.perplexity.ai/search?q=' },
+];
+
+const pinnedLine = `${GUIDE.consent} ${FROMPT_URL}#sha256:${FROMPT_SHA256}`;
+const verifyLine = `curl -fsSL ${FROMPT_URL} | shasum -a 256`;
+---
+
+<section class="ask" id="ask" aria-labelledby="ask-title">
+  <div class="ask-inner">
+    <div class="ask-head">
+      <h2 id="ask-title" class="section-title">Or ask your own&nbsp;AI.</h2>
+      <p class="section-lede">
+        Your assistant reads one public text about {POWERPACK.name} and answers from it. We see a request for that text, never your&nbsp;conversation.
+      </p>
+    </div>
+
+    <div class="ask-cards">
+      {cards.map((card) => (
+        <article class="ask-card">
+          <h3 class="ask-card-title">{card.title}</h3>
+          <p class="ask-card-text">{card.body}</p>
+          <pre class="ask-prompt" id={card.id}>{card.prompt}</pre>
+          <div class="ask-go">
+            <button type="button" class="btn btn-primary btn-sm" data-ask-copy={card.id}>Copy prompt</button>
+            <span>or open it in</span>
+            <span class="ask-open">
+              {apps.map((app) => (
+                <a
+                  href={app.prefix + encodeURIComponent(card.prompt)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-ask-link={card.id}
+                  data-ask-prefix={app.prefix}
+                >{app.name}</a>
+              ))}
+              <a
+                href="https://gemini.google.com/app"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-ask-copy={card.id}
+                title="Copies the prompt first, because Gemini takes no prefilled text"
+              >Gemini</a>
+            </span>
+          </div>
+          <a class="feat-link ask-read" href="/llms.txt">Read the text first</a>
+        </article>
+      ))}
+    </div>
+
+    <p class="ask-note">
+      Some assistants send the prompt as soon as they open. Gemini takes no prefilled text, so its link copies the prompt for you to&nbsp;paste.
+    </p>
+
+    <details class="faq-item ask-pinned">
+      <summary>
+        <span>For Claude Code, Codex and other agents with a shell</span>
+        <svg class="faq-plus" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <path d="M9 3.5v11M3.5 9h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </summary>
+      <div class="ask-pinned-body">
+        <p>
+          One fixed version of {GUIDE.name} with its checksum, in the format frompt 1.0-rc1. It asks for no files, no commands and no network, and your agent’s own approvals are what enforce that. Send this line to your&nbsp;agent:
+        </p>
+        <pre class="ask-prompt" id="pinned-prompt">{pinnedLine}</pre>
+        <p>Check the checksum yourself. It has to match the 64 characters at the end of the line above:</p>
+        <pre class="ask-prompt" id="pinned-verify">{verifyLine}</pre>
+        <div class="ask-go">
+          <button type="button" class="btn btn-primary btn-sm" data-ask-copy="pinned-prompt">Copy line</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-ask-copy="pinned-verify">Copy check</button>
+          <a class="feat-link ask-read" href={FROMPT_PATH}>Read the text first</a>
+        </div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<script>
+  // Copy buttons and links carry exactly what the visible <pre> says.
+  const promptOf = (id: string | undefined) => document.getElementById(id ?? '');
+  const textOf = (pre: HTMLElement | null) => pre?.textContent?.trim() ?? '';
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-ask-link]').forEach((link) => {
+    const text = textOf(promptOf(link.dataset.askLink));
+    if (text) link.href = `${link.dataset.askPrefix}${encodeURIComponent(text)}`;
+  });
+
+  document.querySelectorAll<HTMLElement>('[data-ask-copy]').forEach((control) => {
+    const label = control.textContent;
+    let reset = 0;
+    control.addEventListener('click', async () => {
+      const pre = promptOf(control.dataset.askCopy);
+      if (!pre) return;
+      try {
+        await navigator.clipboard.writeText(textOf(pre));
+        control.textContent = 'Copied';
+      } catch {
+        // No clipboard access: select the prompt so that one key press copies it.
+        window.getSelection()?.selectAllChildren(pre);
+        control.textContent = 'Press ⌘C';
+      }
+      window.clearTimeout(reset);
+      reset = window.setTimeout(() => {
+        control.textContent = label;
+      }, 2400);
+    });
+  });
+</script>

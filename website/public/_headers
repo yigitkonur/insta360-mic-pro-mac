@@ -11,3 +11,21 @@
 
 /media/*
   Cache-Control: public, max-age=604800
+
+/
+  Link: </index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+/site.txt
+  Content-Type: text/plain; charset=utf-8
+
+/index.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://insta360micpro.com/>; rel="canonical"
+
+# Exact address per published version, never /prompts/*: a splat would also label the 404 page.
+/prompts/lapel/1.0.0.frompt.md
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=31536000, immutable

@@ -3052,6 +3052,137 @@ body.has-hero-cta-visible .topbar-cta {
   max-width: 44rem;
 }
 
+/* ── ACT 9b: Ask Your Own AI (Two Visible Prompts + Pinned Line) ────────── */
+
+.ask {
+  background: var(--bg-surface);
+}
+
+.ask-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--section-space);
+}
+
+.ask-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: clamp(28px, 4vw, 44px);
+  text-align: center;
+}
+
+.ask-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ask-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  justify-items: start;
+  row-gap: 10px;
+  padding: clamp(20px, 2.4vw, 28px);
+  border-radius: var(--radius-frame);
+  background: var(--bg-stone);
+}
+
+.ask-card-title {
+  font: 500 22px / 1.28 var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.ask-card-text {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.ask-prompt {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--ink-body);
+  font: 400 13.5px / 1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ask-go,
+.ask-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.ask-go {
+  font-size: 15px;
+  color: var(--ink-secondary);
+}
+
+.ask-open {
+  flex-basis: 100%;
+}
+
+.ask-open a {
+  padding: 6px 0;
+  color: var(--ink-primary);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 5px;
+  transition: color 150ms var(--ease-ui), text-decoration-color 150ms var(--ease-ui);
+}
+
+.ask-open a:hover {
+  color: var(--accent-cobalt);
+  text-decoration-color: currentColor;
+}
+
+.ask-read {
+  margin-top: 0;
+}
+
+.ask-note {
+  margin: 16px 0 clamp(24px, 3vw, 36px);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.ask-pinned {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ask-pinned-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 24px;
+  color: var(--ink-secondary);
+  line-height: 1.58;
+}
+
+.ask-pinned-body .ask-prompt {
+  white-space: pre;
+}
+
 /* ── ACT 10: Balanced 3D Closing Call & Browser Talk Architectural Footer ── */
 
 .closing-band {
@@ -3648,10 +3779,20 @@ body.has-hero-cta-visible .topbar-cta {
   }
 
   .secure-cards,
+  .ask-cards,
   .ft-features,
   .how-facts,
   .results-stats {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ask-card {
+    padding: 18px;
+  }
+
+  .ask-prompt {
+    padding: 12px 13px;
+    font-size: 12.25px;
   }
 
   .how-facts li,
