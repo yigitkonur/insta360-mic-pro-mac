@@ -8,6 +8,10 @@ private let targetUID = "com.yigitkonur.mic-pro-powerpack.tap.v2"
 private let warmupFrames = 2_400   // 50 ms @ 48 kHz
 private let analysisFrames = 9_600 // 200 ms (exact 200 cycles @ 1 kHz)
 private let totalFrames = warmupFrames + analysisFrames
+private let liveAnalysisFrames = 24_000 // 500 ms @ 48 kHz
+private let liveTotalFrames = warmupFrames + liveAnalysisFrames
+private let liveMaxZeroGap = 1_440      // 30 ms @ 48 kHz
+private let liveMinRMS = 1e-5           // -100 dBFS
 
 private struct Capture: ~Copyable {
     let buf: UnsafeMutablePointer<Float>
@@ -92,35 +96,44 @@ private func captureIOProc(
     return noErr
 }
 
-private func runTone(_ cycles: Int) -> Int32 {
-    let storage = UnsafeMutablePointer<Float>.allocate(capacity: totalFrames)
+private func formatDBFS(_ linear: Double) -> String {
+    linear > 0 ? String(format: "%.1f", 20.0 * log10(linear)) : "-inf"
+}
+
+private func runCapture(_ cycles: Int, live: Bool) -> Int32 {
+    let targetFrames = live ? liveTotalFrames : totalFrames
+    let label = live ? "audio_open" : "cycle"
+    if live {
+        print("mode=live_audio_opens opens=\(cycles) warmup_frames=\(warmupFrames) analysis_frames=\(liveAnalysisFrames) max_zero_frames=\(liveMaxZeroGap) min_rms_dbfs=-100.0")
+    }
+    let storage = UnsafeMutablePointer<Float>.allocate(capacity: targetFrames)
     defer { storage.deallocate() }
     var failed = 0
     for cycle in 1...cycles {
-        guard let info = resolveAndVerify() else { print("cycle=\(cycle)/\(cycles) FAIL device_not_found"); failed += 1; continue }
-        guard info.failures.isEmpty else { print("cycle=\(cycle)/\(cycles) FAIL \(info.failures.joined(separator: ","))"); failed += 1; continue }
+        guard let info = resolveAndVerify() else { print("\(label)=\(cycle)/\(cycles) FAIL device_not_found"); failed += 1; continue }
+        guard info.failures.isEmpty else { print("\(label)=\(cycle)/\(cycles) FAIL \(info.failures.joined(separator: ","))"); failed += 1; continue }
         let capPtr = UnsafeMutablePointer<Capture>.allocate(capacity: 1)
-        capPtr.initialize(to: Capture(buf: storage, cap: totalFrames))
+        capPtr.initialize(to: Capture(buf: storage, cap: targetFrames))
         defer { capPtr.deinitialize(count: 1); capPtr.deallocate() }
 
         var procID: AudioDeviceIOProcID?
         let createErr = AudioDeviceCreateIOProcID(info.id, captureIOProc, capPtr, &procID)
-        guard createErr == noErr, let proc = procID else { print("cycle=\(cycle)/\(cycles) FAIL create_ioproc(\(createErr))"); failed += 1; continue }
+        guard createErr == noErr, let proc = procID else { print("\(label)=\(cycle)/\(cycles) FAIL create_ioproc(\(createErr))"); failed += 1; continue }
         let startErr = AudioDeviceStart(info.id, proc)
         guard startErr == noErr else {
             let destroyErr = AudioDeviceDestroyIOProcID(info.id, proc)
-            print("cycle=\(cycle)/\(cycles) FAIL start(\(startErr)) destroy(\(destroyErr))")
+            print("\(label)=\(cycle)/\(cycles) FAIL start(\(startErr)) destroy(\(destroyErr))")
             if destroyErr != noErr { exit(1) }
             failed += 1
             continue
         }
 
         let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-        while capPtr.pointee.count.load(ordering: .acquiring) < totalFrames && ContinuousClock.now < deadline { usleep(5_000) }
+        while capPtr.pointee.count.load(ordering: .acquiring) < targetFrames && ContinuousClock.now < deadline { usleep(5_000) }
         let stopErr = AudioDeviceStop(info.id, proc), destroyErr = AudioDeviceDestroyIOProcID(info.id, proc)
         // Never free or reuse storage while an IOProc might still own it.
         if destroyErr != noErr {
-            print("cycle=\(cycle)/\(cycles) FAIL destroy(\(destroyErr))")
+            print("\(label)=\(cycle)/\(cycles) FAIL destroy(\(destroyErr))")
             exit(1)
         }
         let got = capPtr.pointee.count.load(ordering: .acquiring)
@@ -129,6 +142,46 @@ private func runTone(_ cycles: Int) -> Int32 {
         var fails: [String] = []
         if stopErr != noErr { fails.append("stop(\(stopErr))") }
         if mm > 0 { fails.append("mismatch(\(mm))") }
+        if live {
+            if got < targetFrames { fails.append("stalled(\(got)/\(targetFrames))") }
+            var sumSq = 0.0, peak = 0.0, zRun = 0, maxZero = 0, bad = 0, analyzed = 0, analysisNonZero = 0
+            var firstNonZero = -1
+            let captured = min(got, targetFrames)
+            for i in 0..<captured {
+                let x = storage[i]
+                if !x.isFinite {
+                    bad += 1
+                    if i >= warmupFrames { zRun = 0 }
+                    continue
+                }
+                if firstNonZero < 0 && x != 0 { firstNonZero = i }
+                if i >= warmupFrames {
+                    let d = Double(x)
+                    sumSq += d * d
+                    peak = max(peak, abs(d))
+                    analyzed += 1
+                    if x == 0 { zRun += 1; maxZero = max(maxZero, zRun) } else { zRun = 0; analysisNonZero += 1 }
+                }
+            }
+            let rms = analyzed > 0 ? sqrt(sumSq / Double(analyzed)) : 0.0
+            if bad > 0 { fails.append("non_finite(\(bad))") }
+            if got >= targetFrames {
+                if analyzed > 0 && analysisNonZero == 0 {
+                    fails.append("all_zero")
+                } else if analyzed > 0 && rms < liveMinRMS {
+                    fails.append("too_quiet(\(formatDBFS(rms))dBFS)")
+                }
+                if maxZero > liveMaxZeroGap {
+                    fails.append(String(format: "zero_dropout(%d,%.2fms)", maxZero, Double(maxZero) / 48.0))
+                }
+            }
+            if !fails.isEmpty { failed += 1 }
+            let first = firstNonZero >= 0 ? String(format: "%d(%.2fms)", firstNonZero, Double(firstNonZero) / 48.0) : "none"
+            print(String(format: "audio_open=%d/%d %@ id=%u frames=%d cb=%d rms=%.6f rmsDBFS=%@ peak=%.6f peakDBFS=%@ maxZero=%d(%.2fms) firstNonZero=%@%@",
+                         cycle, cycles, fails.isEmpty ? "PASS" : "FAIL", info.id, got, cbs, rms, formatDBFS(rms), peak, formatDBFS(peak),
+                         maxZero, Double(maxZero) / 48.0, first, fails.isEmpty ? "" : " reasons=[\(fails.joined(separator: ","))]"))
+            continue
+        }
         if got < totalFrames { fails.append("short_capture(\(got)/\(totalFrames))") }
 
         var rms = 0.0, toneRMS = 0.0, corr = 0.0, maxZero = 0, bad = 0
@@ -157,7 +210,11 @@ private func runTone(_ cycles: Int) -> Int32 {
                      cycle, cycles, fails.isEmpty ? "PASS" : "FAIL", info.id, got, cbs, rms, toneRMS, corr, maxZero,
                      fails.isEmpty ? "" : " reasons=[\(fails.joined(separator: ","))]"))
     }
-    print("summary passed=\(cycles - failed) failed=\(failed) total=\(cycles)")
+    if live {
+        print("summary mode=live_audio_opens passed=\(cycles - failed) failed=\(failed) total=\(cycles)")
+    } else {
+        print("summary passed=\(cycles - failed) failed=\(failed) total=\(cycles)")
+    }
     return failed == 0 ? 0 : 1
 }
 
@@ -167,7 +224,7 @@ struct TapReaderMain {
         let args = Array(CommandLine.arguments.dropFirst())
         // LaunchServices starts the reader outside the test script's process
         // group. Bound a stalled HAL call and leave when that script exits.
-        alarm(args.first == "--tone" ? 120 : 10)
+        alarm(args.first == "--tone" || args.first == "--live" ? 120 : 10)
         var owner: DispatchSourceProcess?
         if let raw = ProcessInfo.processInfo.environment["MICPRO_TEST_PARENT_PID"],
            let pid = pid_t(raw), pid > 1 {
@@ -215,10 +272,10 @@ struct TapReaderMain {
             let routed = visible.first(where: { $0.uid == targetUID })
             if rawID == kAudioObjectUnknown && routed == nil { print("ABSENT \(targetUID)"); exit(0) }
             print("FAIL present rawID=\(rawID) routedID=\(routed?.id ?? 0)"); exit(1)
-        } else if args.count == 2, args[0] == "--tone", let n = Int(args[1]), (1...50).contains(n) {
-            exit(runTone(n))
+        } else if args.count == 2, args[0] == "--tone" || args[0] == "--live", let n = Int(args[1]), (1...50).contains(n) {
+            exit(runCapture(n, live: args[0] == "--live"))
         } else {
-            print("usage: tap-reader --inspect | --absent | --routes | --tone 1..50"); exit(2)
+            print("usage: tap-reader --inspect | --absent | --routes | --tone 1..50 | --live 1..50"); exit(2)
         }
     }
 }

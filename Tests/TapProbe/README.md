@@ -22,17 +22,36 @@ The script also checks whether macOS allows this input to become the system defa
 
 ## Test with a transmitter
 
-Pair the Mic Pro and finish device selection and authorization in the regular app. Return it from phone mode if needed, then quit the app and keep the transmitter connected to the Mac over Bluetooth. The probe checks the configured target before starting. Start the probe in one terminal and inspect it in another.
+Pair the Mic Pro and finish device selection and authorization in the regular app. Return it from phone mode if needed, then quit the app and keep the transmitter connected to the Mac over Bluetooth. The probe checks the configured target before each start. The build also runs `--self-test` to check the retry rules without connecting to Bluetooth or publishing a device.
+
+If a client starts listening to the old Bluetooth input as soon as its preferences open, run the following first. Select **Mic Pro 48 kHz** in that client and close preferences. This mode publishes a silent input for 90 seconds without connecting to the transmitter. Stop it with Control-C before the live run.
+
+```sh
+build/MicProTapProbe.app/Contents/MacOS/MicProTapProbe --prepare 90
+```
+
+Start the live probe in one terminal. Leave it running throughout the client checks.
 
 ```sh
 build/MicProTapProbe.app/Contents/MacOS/MicProTapProbe --live 2400
 ```
 
+In a second terminal, inspect the device. Once the live probe reports increasing packet counts, open the input 50 times in the independent reader. Check the summary because `open -W` does not propagate the reader's exit code.
+
 ```sh
 build/MicProTapReader.app/Contents/MacOS/MicProTapReader --inspect
+report=$(mktemp -t micpro-live)
+open -g -n -W --stdout "$report" build/MicProTapReader.app --args --live 50
+cat "$report"
+grep -Fx 'summary mode=live_audio_opens passed=50 failed=0 total=50' "$report"
+rm -f "$report"
 ```
 
-Select **Mic Pro 48 kHz** inside each client. Keep the system output unchanged. The live probe uses the existing port 12 wake command, decoder and packet loss concealment. It runs continuously for the requested number of seconds or until Control-C. It saves no audio. If the connection drops, this test ends so the failure is visible.
+Each open measures the first nonzero sample and checks 500 ms of audio after a 50 ms warmup. It rejects missing buffers, non-finite values, silence, RMS below -100 dBFS and zero runs longer than 30 ms. These measurements cannot establish speech recognition or first-syllable accuracy. Neither process saves audio.
+
+Select **Mic Pro 48 kHz** inside each client. Keep the system output unchanged. The live probe uses the existing port 12 wake command, decoder and packet loss concealment. It watches both Bluetooth endpoints because even an alert sent to the transmitter can start the 16 kHz hands-free profile (HFP). It reports a warning when system sounds use the transmitter.
+
+The tap stays published during an HFP conflict. The probe waits for three continuous idle seconds before starting LC3. If no packets arrive after HFP release, it retries once after four seconds. A stall in an established stream with idle HFP gets one restart per run. Unrelated failures end the test. The summary reports `continuity=FAIL` on collisions, restarts, missing audio, decode or packet errors, concealment or ring overruns and underruns. A recovered stream still fails the uninterrupted session check.
 
 | Check | Evidence required before replacing the driver |
 | --- | --- |

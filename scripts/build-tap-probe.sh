@@ -38,7 +38,7 @@ function build_bundle() {
     chmod 755 "$contents/Frameworks/liblc3.dylib"
     install_name_tool -id "@executable_path/../Frameworks/liblc3.dylib" "$contents/Frameworks/liblc3.dylib"
   else
-    usage='<key>NSMicrophoneUsageDescription</key><string>Measure the test signal on Mic Pro 48 kHz without saving audio.</string>'
+    usage='<key>NSMicrophoneUsageDescription</key><string>Measure live or test audio on Mic Pro 48 kHz without saving it.</string>'
   fi
   cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -70,3 +70,4 @@ build_bundle MicProTapReader Sources/AudioRouting.swift Tests/TapReader/*.swift
 # Use the production Bluetooth stack, codec and ring with a separate entry point.
 sources=(Sources/*.swift)
 build_bundle MicProTapProbe "${(@)sources:#Sources/MicProApp.swift}" Tests/TapProbe/*.swift
+build/MicProTapProbe.app/Contents/MacOS/MicProTapProbe --self-test

@@ -13,6 +13,7 @@ import Synchronization
 /// Threading model: public API and UI-mirrored state run on main thread; decode state runs exclusively on `decodeQueue`.
 final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchecked Sendable {
     enum Mode: String, Sendable { case idle, virtualMic, recording, monitoring }
+    enum Interruption: Sendable { case legacyInput, noFrames, stalled }
 
     private static func makeFileStamp() -> String {
         Date().formatted(.iso8601).replacingOccurrences(of: ":", with: "-")
@@ -71,6 +72,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
     private(set) var peakOverallDB: Double = -120.0
     private(set) var levelHistory: [Double] = Array(repeating: 0, count: 48)
     private(set) var lastError: String?
+    private(set) var interruption: Interruption?
     private var sumSqTotal: Double = 0
     private var sampleTotal: Int = 0
     private(set) var lastSummary: [String: Any]?
@@ -313,10 +315,12 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
 
     func clearError() {
         lastError = nil
+        interruption = nil
         onLiveUpdate?()
     }
 
-    func stop(id: String? = nil, error: String? = nil) {
+    func stop(id: String? = nil, error: String? = nil, interruption: Interruption? = nil) {
+        self.interruption = interruption
         timer?.invalidate()
         timer = nil
         busyWaitTimer?.invalidate()
@@ -329,6 +333,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
         mode = .idle
 
         if let ch = channel {
+            ch.setDelegate(nil)
             _ = ch.close()
             channel = nil
         }
@@ -424,6 +429,7 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
     }
 
     private func startCommon(id: String?, mode: Mode, duration: TimeInterval?, wavPath: String?, monitor: Bool, outputDeviceID: AudioDeviceID?) {
+        interruption = nil
         guard let probe = probe else { return }
         guard !probe.handoffSuppressed else {
             lastError = "Microphone is handed off to your phone. Click Return to Mac first."
@@ -591,11 +597,11 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
             if (usage["mic_input_running"] as? Bool) == true {
                 let clients = (usage["active_input_client_names"] as? [String]) ?? []
                 let who = clients.isEmpty ? "another app" : clients.joined(separator: ", ")
-                stop(error: "48 kHz stream paused because \(who) opened legacy 16 kHz Bluetooth input. Switch \(who) to “\(CoreAudioVirtualMic.deviceName)” for glitch-free audio.")
+                stop(error: "48 kHz stream paused because \(who) opened legacy 16 kHz Bluetooth input. Switch \(who) to “\(CoreAudioVirtualMic.deviceName)” for glitch-free audio.", interruption: .legacyInput)
                 return
             }
             if let lastPkt = lastPacketAt, Date().timeIntervalSince(lastPkt) >= 2.2 {
-                stop(error: "48 kHz wireless stream paused because the microphone switched modes.")
+                stop(error: "48 kHz wireless stream stopped receiving packets.", interruption: .stalled)
                 return
             }
         }
@@ -606,9 +612,9 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
             let micBusy = (usage["mic_input_running"] as? Bool) == true
             if micBusy {
                 let who = clients.isEmpty ? "another app" : clients.joined(separator: ", ")
-                stop(error: "\(who) is holding the legacy 16 kHz Bluetooth input. Switch it to “\(CoreAudioVirtualMic.deviceName)” first.")
+                stop(error: "\(who) is holding the legacy 16 kHz Bluetooth input. Switch it to “\(CoreAudioVirtualMic.deviceName)” first.", interruption: .legacyInput)
             } else {
-                stop(error: "Mic Pro didn't start 48 kHz streaming. Try toggling Bluetooth connection.")
+                stop(error: "Mic Pro didn't start 48 kHz streaming. Try toggling Bluetooth connection.", interruption: .noFrames)
             }
             return
         }
@@ -705,31 +711,36 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
     // MARK: - IOBluetoothRFCOMMChannelDelegate
 
     func rfcommChannelOpenComplete(_ rfcommChannel: IOBluetoothRFCOMMChannel!, status error: IOReturn) {
+        let callback = SendableBox(rfcommChannel)
         DispatchQueue.main.async { [weak self] in
+            let rfcommChannel = callback.value
             guard let self = self else {
+                rfcommChannel?.setDelegate(nil)
                 _ = rfcommChannel?.close()
                 return
             }
             guard self.opening else {
                 if rfcommChannel !== self.channel {
+                    rfcommChannel?.setDelegate(nil)
                     _ = rfcommChannel?.close()
                 }
                 return
             }
             if let current = self.channel, rfcommChannel !== current {
+                rfcommChannel?.setDelegate(nil)
                 _ = rfcommChannel?.close()
                 return
             }
             self.opening = false
-            guard error == kIOReturnSuccess else {
+            guard error == kIOReturnSuccess, let rfcommChannel else {
                 self.stop(error: String(format: "Could not open 48 kHz wireless link (0x%08X).", error))
                 return
             }
             self.channel = rfcommChannel
-            self.activeChannelToken.store(rfcommChannel.map { UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque()) } ?? 0, ordering: .releasing)
+            self.activeChannelToken.store(UInt(bitPattern: Unmanaged.passUnretained(rfcommChannel).toOpaque()), ordering: .releasing)
             self.startedAt = Date()
             let wakeBytes = Array(serialNoiseRequest())
-            let boxedChannel = SendableBox(rfcommChannel!)
+            let boxedChannel = SendableBox(rfcommChannel)
             let expectedGen = self.sessionGeneration.load(ordering: .acquiring)
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var wake = wakeBytes
@@ -924,10 +935,11 @@ final class LC3AudioSession: NSObject, IOBluetoothRFCOMMChannelDelegate, @unchec
     }
 
     func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
+        let callback = SendableBox(rfcommChannel)
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             // Ignore stale close notifications from a previous RFCOMM channel after rapid restart.
-            guard let current = self.channel, rfcommChannel === current else { return }
+            guard let current = self.channel, callback.value === current else { return }
             self.channel = nil
             self.activeChannelToken.store(0, ordering: .releasing)
             guard self.active else { return }
