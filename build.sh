@@ -42,20 +42,9 @@ elif [[ "${MICPRO_REQUIRE_SPARKLE:-0}" == "1" ]]; then
   exit 1
 fi
 
-SWIFT_EXTRA_ARGS=(-target "${ARCH}-apple-macos${MIN_MACOS}")
+source scripts/swift-target.zsh
 if [[ "$HAS_SPARKLE" == "1" ]]; then
   SWIFT_EXTRA_ARGS+=(-F "$SPARKLE_DIR" -framework Sparkle -Xlinker -rpath -Xlinker "@executable_path/../Frameworks")
-fi
-for p in \
-  "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins" \
-  "$(xcode-select -p 2>/dev/null)/Platforms/MacOSX.platform/Developer/usr/lib/swift/host/plugins"; do
-  if [[ -d "$p" ]]; then
-    SWIFT_EXTRA_ARGS+=(-plugin-path "$p")
-    break
-  fi
-done
-if [[ -z "${SDKROOT:-}" && ${#SWIFT_EXTRA_ARGS[@]} -eq 2 && -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
-  SWIFT_EXTRA_ARGS+=(-sdk "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
 fi
 
 swiftc -O -j "$(sysctl -n hw.ncpu)" \
